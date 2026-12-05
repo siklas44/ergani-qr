@@ -42,7 +42,7 @@ Multi-store, role-based (admin / manager / cashier).
   createdAt, createdBy
 
 /stores/{storeId}
-  name, address?, createdAt, createdBy
+  name, address?, showSchedule?: boolean, createdAt, createdBy
 
 /stores/{storeId}/employees/{empId}
   name, code, schedule: { mon:{from,to|off}, tue:..., ..., sun:... },
@@ -69,6 +69,19 @@ Multi-store, role-based (admin / manager / cashier).
   (FCM επέστρεφε success αλλά browser/OS δεν εμφάνιζε τα notifications).
 
 ## Schedule data model
+⚠️ Δύο ΔΙΑΦΟΡΕΤΙΚΑ πεδία — μην τα μπερδεύεις:
+- `schedule` = **μόνιμο** ωράριο (roster). Δεν σβήνεται ποτέ αυτόματα.
+  Επεξεργασία: καρτέλα εργαζόμενου (renderWeekGrid/readWeekGrid) ή Εισαγωγή από Εργάνη.
+  Κενή μέρα στη φόρμα αποθηκεύεται ως `{ off: true }` (= ρεπό).
+- `weekTicks` = παρουσίες ✓/✗ **της τρέχουσας εβδομάδας**. Μηδενίζεται κάθε Δευτέρα
+  (σύγκριση ISO `weekId`). ΠΟΤΕ μην αποθηκεύεις ωράριο εδώ — χάνεται τη Δευτέρα.
+
+Per-store switch `showSchedule` (στο store doc, λείπει = false), από το κατάστημα →
+«Εμφάνιση ωραρίου στη λίστα εργαζομένων». Όταν είναι true, τα κουτάκια ημερών στη λίστα
+εργαζομένων δείχνουν ώρες από το `schedule` (π.χ. "14-20", "ΡΕΠ") — μόνο ως κείμενο,
+η λογική ✓/✗ μένει ίδια. Μόνο ο admin το αλλάζει (rules: `allow write: if isAdmin()`).
+Το tab «Όλοι» ΔΕΝ δείχνει ώρες.
+
 Per employee schedule field:
 ```
 schedule: {
