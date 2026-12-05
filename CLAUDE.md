@@ -42,10 +42,11 @@ Multi-store, role-based (admin / manager / cashier).
   createdAt, createdBy
 
 /stores/{storeId}
-  name, address?, showSchedule?: boolean, createdAt, createdBy
+  name, address?, showSchedule?: boolean, ntfyTopic?: string|null, createdAt, createdBy
 
 /stores/{storeId}/employees/{empId}
   name, code, schedule: { mon:{from,to|off}, tue:..., ..., sun:... },
+  alarmHours?: 0..12   (0 / λείπει = χωρίς),
   createdAt, createdBy
 
 /stores/{storeId}/clockEvents/{eventId}   (μελλοντικό)
@@ -99,6 +100,25 @@ weekTicks: {
   days: { mon: "tick" | "x" | "" }
 }
 ```
+
+## ⏰ Ειδοποιήσεις μέσω ntfy.sh
+- **Η εφαρμογή ΔΕΝ καταγράφει πουθενά ώρα έναρξης/λήξης εργασίας** — ούτε το 📱 QR,
+  ούτε το ✓, ούτε το scan. Δεν προσθέτουμε event «έναρξη βάρδιας». Η ειδοποίηση
+  ορίζεται **χειροκίνητα** από το κουμπί «⏰ Ειδοποίηση» στην καρτέλα εργαζόμενου.
+- `ntfyTopic` (store, μόνο admin, κενό = off). Κανόνας: μόνο `[A-Za-z0-9_-]`, έως 64.
+  **Πρέπει να είναι τυχαίο**: λειτουργεί σαν κωδικός, και το διαβάζουν ΟΛΟΙ οι χρήστες
+  του καταστήματος (rules: `allow read: if isAdmin() || hasStore(storeId)` — χρειάζεται,
+  αφού στέλνει η δική τους συσκευή). **Μην το γράφεις ποτέ σε log/console.**
+- Κουμπί ⏰ φαίνεται μόνο αν το κατάστημα έχει topic ΚΑΙ (admin ή `showQR`).
+- `alarmHours` (employee) = μόνο προεπιλογή ωρών στο ⏰ (0/λείπει → προτείνει 8).
+- Αποστολή από τον browser: `POST https://ntfy.sh/` με JSON σώμα
+  `{topic, title, message, priority:4, delay}` — **ΟΧΙ ελληνικά σε headers** (χαλάνε).
+  Χωρίς custom headers / Content-Type = «simple request» → χωρίς CORS preflight.
+  `delay` = unix timestamp σε δευτερόλεπτα (string). ntfy: ελάχιστο 10 δευτ.,
+  μέγιστο 3 μέρες (κατά τον χρήστη· δεν επαληθεύτηκε από τα docs).
+- Ένα μήνυμα = μία προσπάθεια (χωρίς αυτόματη επανάληψη), timeout 5 δευτ.,
+  δεν μπλοκάρει τίποτα άλλο. Η «δεύτερη ειδοποίηση» είναι απλά 2ο μήνυμα +2/+5 λεπτά.
+- Χωρίς backend: αν η συσκευή είναι offline τη στιγμή του «Ορισμός», δεν στέλνεται.
 
 ## Ergani import format (Excel paste)
 Tab-separated rows with schedule string in one column:

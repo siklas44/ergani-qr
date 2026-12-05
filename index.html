@@ -715,6 +715,46 @@
     .switch-row input:checked + .switch-track { background: var(--primary); }
     .switch-row input:checked + .switch-track::after { transform: translateX(18px); }
     .switch-row input:focus-visible + .switch-track { box-shadow: 0 0 0 3px rgba(13,110,253,0.35); }
+
+    /* Dropdowns in forms (alarm hours). 16px font stops iPhones zooming in. */
+    .field-select {
+      width: 100%;
+      min-height: 44px;
+      padding: 10px 12px;
+      font-size: 1rem;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: #fff;
+      color: var(--text);
+    }
+    /* Buttons that must be a comfortable 44px tap target */
+    .btn-tall { min-height: 44px; }
+    .btn-inline { flex: none; min-height: 44px; margin-top: 8px; padding: 10px 16px; }
+    /* Same disabled look the app already uses for .secondary-btn */
+    .btn-tall:disabled, .btn-inline:disabled { opacity: 0.4; cursor: not-allowed; }
+    /* Radio rows in the alarm sheet («Από πότε»). Prefixed with .form-group so
+       they beat the generic `.form-group label` / `.form-group input` rules. */
+    .form-group .choice-group { display: flex; flex-direction: column; gap: 2px; }
+    .form-group .choice-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 44px;
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 500;
+      color: var(--text);
+      cursor: pointer;
+    }
+    .form-group .choice-row input {
+      width: 20px;
+      height: 20px;
+      margin: 0;
+      padding: 0;
+      flex-shrink: 0;
+    }
+    .alarm-emp { font-weight: 600; margin: -8px 0 12px; color: var(--muted); }
+    .alarm-preview { font-size: 1rem; font-weight: 600; margin: 4px 0 10px; min-height: 1.4em; }
     .radio-group {
       display: flex;
       gap: 8px;
@@ -1205,6 +1245,9 @@
         <button type="button" class="btn btn-secondary" id="detEditBtn" hidden>✏️ Επεξεργασία</button>
         <button type="button" class="btn btn-primary" id="detQrBtn">📱 Εμφάνιση QR</button>
       </div>
+      <div class="emp-detail-actions" id="detAlarmRow" style="margin-top:8px;" hidden>
+        <button type="button" class="btn btn-secondary btn-tall" id="detAlarmBtn">⏰ Ειδοποίηση</button>
+      </div>
       <div class="emp-detail-actions" style="margin-top:8px;">
         <button type="button" class="btn btn-secondary" id="detDeleteBtn" style="background:#fee2e2; color:#991b1b;" hidden>🗑️ Διαγραφή εργαζόμενου</button>
       </div>
@@ -1235,11 +1278,71 @@
             φαίνονται οι ώρες του (π.χ. 14-20) και «ΡΕΠ» στις μέρες ρεπό.
           </div>
         </div>
+        <div class="form-group">
+          <label for="storeNtfyTopic">Όνομα για ειδοποιήσεις στο κινητό (ntfy)</label>
+          <input type="text" id="storeNtfyTopic" maxlength="64" autocomplete="off"
+                 autocapitalize="off" autocorrect="off" spellcheck="false" />
+          <div class="hint" style="margin-top:6px;">
+            Άφησέ το κενό αν δεν θέλεις ειδοποιήσεις. Μόνο λατινικά γράμματα, αριθμοί,
+            «-» και «_», χωρίς κενά, έως 64.<br>
+            ⚠️ Το όνομα λειτουργεί σαν κωδικός: όποιος το ξέρει βλέπει τις ειδοποιήσεις,
+            και το βλέπουν όλοι όσοι έχουν πρόσβαση σε αυτό το κατάστημα.
+            Γράψε ένα τυχαίο όνομα που δεν μαντεύεται εύκολα.
+          </div>
+          <div class="auth-error" id="storeNtfyError" style="margin-top:8px;"></div>
+          <div class="auth-info" id="storeNtfyInfo" style="margin-top:8px;"></div>
+          <button type="button" class="btn btn-secondary btn-inline" id="storeNtfyTestBtn">Δοκιμαστική ειδοποίηση</button>
+        </div>
         <div class="modal-actions">
           <button type="button" class="btn btn-secondary" id="storeCancelBtn">Άκυρο</button>
           <button type="submit" class="btn btn-primary">Αποθήκευση</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- ⏰ Alarm sheet: schedules a push to the manager's phone via ntfy.sh -->
+  <div class="modal" id="alarmModal">
+    <div class="modal-content">
+      <h2>⏰ Ειδοποίηση</h2>
+      <div class="alarm-emp" id="alarmEmpName"></div>
+      <div class="form-group">
+        <label>Από πότε</label>
+        <div class="choice-group">
+          <label class="choice-row" id="alarmFromSchedRow">
+            <input type="radio" name="alarmFrom" value="schedule" />
+            <span id="alarmFromSchedLabel">Ώρα προγράμματος</span>
+          </label>
+          <label class="choice-row">
+            <input type="radio" name="alarmFrom" value="now" />
+            <span>Τώρα</span>
+          </label>
+          <label class="choice-row">
+            <input type="radio" name="alarmFrom" value="other" />
+            <span>Άλλη ώρα</span>
+          </label>
+        </div>
+        <input type="time" id="alarmOtherTime" aria-label="Άλλη ώρα" style="margin-top:6px;" hidden />
+      </div>
+      <div class="form-group">
+        <label for="alarmHoursSel">Μετά από</label>
+        <select id="alarmHoursSel" class="field-select"></select>
+      </div>
+      <div class="form-group">
+        <label for="alarmSecondSel">Δεύτερη ειδοποίηση</label>
+        <select id="alarmSecondSel" class="field-select">
+          <option value="0">Καμία</option>
+          <option value="2">Μετά από 2 λεπτά</option>
+          <option value="5">Μετά από 5 λεπτά</option>
+        </select>
+      </div>
+      <div class="alarm-preview" id="alarmPreview"></div>
+      <div class="auth-error" id="alarmError"></div>
+      <div class="auth-info" id="alarmInfo"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary btn-tall" id="alarmCancelBtn">Άκυρο</button>
+        <button type="button" class="btn btn-primary btn-tall" id="alarmSetBtn">Ορισμός</button>
+      </div>
     </div>
   </div>
 
@@ -1259,6 +1362,13 @@
         <div class="form-group">
           <label>Εβδομαδιαίο πρόγραμμα (προαιρετικό)</label>
           <div class="week-grid" id="weekGrid"></div>
+        </div>
+        <div class="form-group">
+          <label for="alarmHoursInput">Ειδοποίηση μετά από</label>
+          <select id="alarmHoursInput" class="field-select"></select>
+          <div class="hint" style="margin-top:6px;">
+            Οι ώρες που προτείνει το κουμπί «⏰ Ειδοποίηση» στην καρτέλα του εργαζόμενου.
+          </div>
         </div>
         <div class="modal-actions">
           <button type="button" class="btn btn-secondary" id="cancelBtn">Άκυρο</button>
@@ -1499,6 +1609,25 @@
     const storeNameInput= $("storeName");
     const storeAddressInput = $("storeAddress");
     const storeShowScheduleInput = $("storeShowSchedule");
+    const storeNtfyTopicInput = $("storeNtfyTopic");
+    const storeNtfyErrorEl  = $("storeNtfyError");
+    const storeNtfyInfoEl   = $("storeNtfyInfo");
+    const storeNtfyTestBtn  = $("storeNtfyTestBtn");
+    const alarmHoursInput   = $("alarmHoursInput");
+    const detAlarmRow       = $("detAlarmRow");
+    const detAlarmBtn       = $("detAlarmBtn");
+    const alarmModal        = $("alarmModal");
+    const alarmEmpNameEl    = $("alarmEmpName");
+    const alarmFromSchedRow = $("alarmFromSchedRow");
+    const alarmFromSchedLabel = $("alarmFromSchedLabel");
+    const alarmOtherTime    = $("alarmOtherTime");
+    const alarmHoursSel     = $("alarmHoursSel");
+    const alarmSecondSel    = $("alarmSecondSel");
+    const alarmPreviewEl    = $("alarmPreview");
+    const alarmErrorEl      = $("alarmError");
+    const alarmInfoEl       = $("alarmInfo");
+    const alarmCancelBtn    = $("alarmCancelBtn");
+    const alarmSetBtn       = $("alarmSetBtn");
     const storeCancelBtn= $("storeCancelBtn");
     const storeModalTitle = $("storeModalTitle");
     // Employees tab
@@ -1992,13 +2121,14 @@
     }
 
     // ── CRUD: stores ─────────────────────────────────────────────────
-    async function saveStore(name, address, showSchedule) {
+    async function saveStore(name, address, showSchedule, ntfyTopic) {
       try {
         if (editingStoreId) {
           await db.collection("stores").doc(editingStoreId).update({
             name: name.trim(),
             address: address.trim() || null,
             showSchedule: showSchedule === true,
+            ntfyTopic: ntfyTopic || null,
           });
           showToast("Το κατάστημα ενημερώθηκε");
         } else {
@@ -2006,6 +2136,7 @@
             name: name.trim(),
             address: address.trim() || null,
             showSchedule: showSchedule === true,
+            ntfyTopic: ntfyTopic || null,
             createdAt: firebase.firestore.FieldValue.serverTimestamp(),
             createdBy: auth.currentUser ? auth.currentUser.uid : null,
           });
@@ -2048,7 +2179,7 @@
     }
 
     // ── CRUD: employees (per current store) ──────────────────────────
-    async function saveEmployee(name, code, schedule) {
+    async function saveEmployee(name, code, schedule, alarmHours) {
       if (!currentStoreId) { showToast("Διάλεξε πρώτα κατάστημα"); return; }
       const empCol = db.collection("stores").doc(currentStoreId).collection("employees");
       try {
@@ -2057,6 +2188,7 @@
             name: name.trim(),
             code: code.trim(),
             schedule: schedule || null,
+            alarmHours: validAlarmHours(alarmHours),
           });
           showToast("Ο εργαζόμενος ενημερώθηκε");
         } else {
@@ -2081,6 +2213,7 @@
               name: name.trim(),
               code: codeTrim,
               schedule: schedule || null,
+              alarmHours: validAlarmHours(alarmHours),
               archived: false,
               createdAt: firebase.firestore.FieldValue.serverTimestamp(),
               createdBy: auth.currentUser ? auth.currentUser.uid : null,
@@ -3271,12 +3404,15 @@
     function openStoreModal(storeId) {
       editingStoreId = storeId || null;
       storeForm.reset();
+      setAlarmMsg(storeNtfyErrorEl, "");
+      setAlarmMsg(storeNtfyInfoEl, "");
       if (storeId) {
         const s = stores.find((x) => x.id === storeId);
         if (s) {
           storeNameInput.value = s.name || "";
           storeAddressInput.value = s.address || "";
           storeShowScheduleInput.checked = s.showSchedule === true; // missing = off
+          storeNtfyTopicInput.value = typeof s.ntfyTopic === "string" ? s.ntfyTopic : ""; // missing = off
         }
         storeModalTitle.textContent = "Επεξεργασία Καταστήματος";
       } else {
@@ -3295,12 +3431,15 @@
       if (!currentStoreId && !empId) { showToast("Διάλεξε πρώτα κατάστημα"); return; }
       editingEmployeeId = empId || null;
       addForm.reset();
+      if (!alarmHoursInput.options.length) alarmHoursInput.innerHTML = hoursOptionsHTML(true);
+      alarmHoursInput.value = "0";                       // new employee: no alarm hours
       let scheduleObj = null;
       if (empId) {
         const e = employees.find((x) => x.id === empId);
         if (e) {
           nameInput.value = e.name || "";
           codeInput.value = e.code || "";
+          alarmHoursInput.value = String(validAlarmHours(e.alarmHours)); // missing = 0
           // Load existing structured schedule (object) or treat string as empty grid
           if (e.schedule && typeof e.schedule === "object") {
             scheduleObj = e.schedule;
@@ -3464,6 +3603,262 @@
       return !!(s && s.showSchedule === true);
     }
 
+    // ── ⏰ Alarms through ntfy.sh ────────────────────────────────────
+    // There is NO "start shift" event in this app: the manager sets each alarm
+    // by hand. ntfy.sh holds the message and delivers it later (scheduled
+    // delivery) to the manager's ntfy phone app, even with this app closed.
+    const NTFY_URL = "https://ntfy.sh/";   // JSON publish to the root: topic travels in the body, never in the URL
+    const NTFY_TIMEOUT_MS = 5000;          // stop waiting for ntfy after 5 seconds
+    const NTFY_MIN_DELAY_SEC = 10;         // ntfy does not schedule sooner than 10 seconds ahead
+    const NTFY_PRIORITY = 4;               // ntfy "high": sound + vibration
+    const NTFY_TITLE = "Εργάνη QR";
+    const NTFY_TOPIC_RE = /^[A-Za-z0-9_-]{1,64}$/; // latin letters, digits, - and _ ; max 64
+    const NTFY_TOPIC_HELP = "Το όνομα θέλει μόνο λατινικά γράμματα, αριθμούς, «-» και «_», χωρίς κενά, έως 64.";
+    const ALARM_MAX_HOURS = 12;
+    const ALARM_DEFAULT_HOURS = 8;         // preselected when the employee has no alarmHours
+    const ALARM_PREVIEW_REFRESH_MS = 15000; // keep "Θα χτυπήσει στις…" current while the sheet is open
+
+    // The current store's topic, or "" if alarms are off (empty or malformed).
+    function currentStoreTopic() {
+      const s = stores.find((x) => x.id === currentStoreId);
+      const t = s && typeof s.ntfyTopic === "string" ? s.ntfyTopic : "";
+      return NTFY_TOPIC_RE.test(t) ? t : "";
+    }
+
+    // alarmHours on the employee: whole number 0..12; anything else = 0 (off).
+    function validAlarmHours(v) {
+      return Number.isInteger(v) && v >= 0 && v <= ALARM_MAX_HOURS ? v : 0;
+    }
+
+    function hoursOptionsHTML(withNone) {
+      let html = withNone ? `<option value="0">Χωρίς</option>` : "";
+      for (let h = 1; h <= ALARM_MAX_HOURS; h++) {
+        html += `<option value="${h}">${h === 1 ? "1 ώρα" : h + " ώρες"}</option>`;
+      }
+      return html;
+    }
+
+    // One message for ntfy's JSON publish. `at` (a Date) makes it a scheduled
+    // message; ntfy takes the delay as a unix timestamp in seconds.
+    function ntfyMessage(topic, text, at) {
+      const msg = { topic, title: NTFY_TITLE, message: text, priority: NTFY_PRIORITY };
+      if (at) msg.delay = String(Math.floor(at.getTime() / 1000));
+      return msg;
+    }
+
+    // Send ONE message. Never throws; one try only (no automatic retries).
+    // Sent as a CORS "simple request" — a plain string body and no custom
+    // headers — so the browser does not need a preflight. All text, Greek
+    // included, is in the UTF-8 JSON body, never in HTTP headers.
+    async function ntfyPublish(msg) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), NTFY_TIMEOUT_MS);
+      try {
+        const res = await fetch(NTFY_URL, {
+          method: "POST",
+          body: JSON.stringify(msg),
+          signal: ctrl.signal,
+          referrerPolicy: "no-referrer",
+        });
+        return { ok: res.ok, timeout: false };
+      } catch (err) {
+        // Deliberately not logging msg: it contains the topic.
+        console.warn("ntfy publish failed:", err && err.name);
+        return { ok: false, timeout: !!(err && err.name === "AbortError") };
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    function hhmm(d) {
+      return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+    }
+    // Greek "at"/"for" phrases; an alarm can fall on the next day (e.g. 22:00 + 8h).
+    function isToday(d) { return d.toDateString() === new Date().toDateString(); }
+    function atText(d)  { return (isToday(d) ? "στις " : "αύριο στις ") + hhmm(d); }      // "στις 17:00"
+    function forText(d) { return (isToday(d) ? "για τις " : "για αύριο στις ") + hhmm(d); } // "για τις 17:00"
+    // "HH:MM" -> that time TODAY on this device.
+    function todayAt(hm) {
+      const [h, m] = hm.split(":").map(Number);
+      const d = new Date();
+      d.setHours(h, m, 0, 0);
+      return d;
+    }
+    // Today's scheduled start ("09:00") from the employee's roster, or null
+    // when there is none / today is a rest day.
+    function scheduleStartToday(emp) {
+      const s = emp && emp.schedule;
+      if (!s || typeof s !== "object") return null;
+      const v = s[todayDayKey()];
+      if (!v || v.off || typeof v.from !== "string" || !/^\d{1,2}:\d{2}$/.test(v.from)) return null;
+      return v.from;
+    }
+
+    // ── Alarm sheet ──
+    let alarmEmp = null;          // employee the open sheet is about
+    let alarmSchedFrom = null;    // today's roster start for that employee, or null
+    let alarmSession = 0;         // bumps on every open, so a late reply can't touch a newer sheet
+    let alarmSending = false;     // double-tap guard
+    let alarmDone = false;        // after a successful send the sheet cannot send again
+    let alarmRefreshTimer = null;
+
+    function alarmFromMode() {
+      const r = alarmModal.querySelector('input[name="alarmFrom"]:checked');
+      return r ? r.value : "now";
+    }
+
+    // Start of work as a Date (today, this device's clock), or null if not chosen yet.
+    function alarmStartDate() {
+      const mode = alarmFromMode();
+      if (mode === "schedule" && alarmSchedFrom) return todayAt(alarmSchedFrom);
+      if (mode === "other") return alarmOtherTime.value ? todayAt(alarmOtherTime.value) : null;
+      return new Date();
+    }
+
+    // { first, second|null, hours } or null when the start time is missing.
+    function alarmTargets() {
+      const start = alarmStartDate();
+      if (!start) return null;
+      const hours = Number(alarmHoursSel.value);
+      const first = new Date(start.getTime() + hours * 3600 * 1000);
+      const extraMin = Number(alarmSecondSel.value);
+      const second = extraMin ? new Date(first.getTime() + extraMin * 60 * 1000) : null;
+      return { first, second, hours };
+    }
+
+    function setAlarmMsg(el, text) {
+      el.textContent = text || "";
+      el.classList.toggle("show", !!text);
+    }
+
+    // Live preview + whether «Ορισμός» may be pressed.
+    function updateAlarmPreview() {
+      alarmOtherTime.hidden = alarmFromMode() !== "other";
+      if (alarmDone || alarmSending) return;
+      const t = alarmTargets();
+      let ok = false;
+      if (!t) {
+        alarmPreviewEl.textContent = "Γράψε την ώρα που ξεκίνησε.";
+      } else if (t.first.getTime() <= Date.now()) {
+        alarmPreviewEl.textContent = `Η ώρα ${hhmm(t.first)} έχει ήδη περάσει. Δεν θα σταλεί τίποτα.`;
+      } else {
+        alarmPreviewEl.textContent = `Θα χτυπήσει ${atText(t.first)}` +
+          (t.second ? ` και ξανά ${atText(t.second)}` : "");
+        ok = true;
+      }
+      alarmPreviewEl.style.color = ok ? "" : "var(--danger)";
+      alarmSetBtn.disabled = !ok;
+    }
+
+    function openAlarmModal(emp) {
+      if (!emp || !currentStoreTopic()) return;
+      alarmSession++;
+      alarmEmp = emp;
+      alarmSending = false;
+      alarmDone = false;
+      alarmEmpNameEl.textContent = emp.name || "";
+      if (!alarmHoursSel.options.length) alarmHoursSel.innerHTML = hoursOptionsHTML(false);
+      const h = validAlarmHours(emp.alarmHours);
+      alarmHoursSel.value = String(h || ALARM_DEFAULT_HOURS);
+      alarmSecondSel.value = "5";
+      alarmSchedFrom = scheduleStartToday(emp);
+      alarmFromSchedRow.hidden = !alarmSchedFrom;
+      alarmFromSchedLabel.textContent = alarmSchedFrom ? `Ώρα προγράμματος (${alarmSchedFrom})` : "Ώρα προγράμματος";
+      alarmModal.querySelector('input[name="alarmFrom"][value="now"]').checked = true;
+      alarmOtherTime.value = "";
+      setAlarmMsg(alarmErrorEl, "");
+      setAlarmMsg(alarmInfoEl, "");
+      alarmSetBtn.textContent = "Ορισμός";
+      alarmCancelBtn.textContent = "Άκυρο";
+      updateAlarmPreview();
+      clearInterval(alarmRefreshTimer);
+      alarmRefreshTimer = setInterval(updateAlarmPreview, ALARM_PREVIEW_REFRESH_MS);
+      alarmModal.classList.add("open");
+    }
+
+    function closeAlarmModal() {
+      alarmModal.classList.remove("open");
+      clearInterval(alarmRefreshTimer);
+      alarmRefreshTimer = null;
+    }
+
+    // Fire-and-forget from the app's point of view: nothing else waits on this.
+    async function sendAlarm() {
+      if (alarmSending || alarmDone) return;
+      const topic = currentStoreTopic();
+      const emp = alarmEmp;
+      const t = alarmTargets();
+      if (!topic || !emp || !t) return;
+      const now = Date.now();
+      if (t.first.getTime() <= now) {           // checked again: time moves while the sheet is open
+        updateAlarmPreview();
+        return;
+      }
+      const session = alarmSession;
+      alarmSending = true;
+      alarmSetBtn.disabled = true;
+      alarmSetBtn.textContent = "Αποστολή…";
+      setAlarmMsg(alarmErrorEl, "");
+      setAlarmMsg(alarmInfoEl, "");
+
+      const minAt = new Date(now + NTFY_MIN_DELAY_SEC * 1000);
+      const firstAt = t.first < minAt ? minAt : t.first;
+      const name = (emp.name || "").trim() || "Εργαζόμενος";
+      const firstText = t.hours === 1 ? `⏰ ${name}: πέρασε 1 ώρα` : `⏰ ${name}: πέρασαν ${t.hours} ώρες`;
+      const r1 = await ntfyPublish(ntfyMessage(topic, firstText, firstAt));
+
+      let okText = "", errText = "";
+      if (!r1.ok) {
+        errText = r1.timeout ? "Δεν στάλθηκε η ειδοποίηση (δεν ήρθε απάντηση)." : "Δεν στάλθηκε η ειδοποίηση.";
+      } else {
+        okText = `Η ειδοποίηση ορίστηκε ${forText(firstAt)}.`;
+        if (t.second) {
+          const secondAt = new Date(firstAt.getTime() + (t.second.getTime() - t.first.getTime()));
+          const r2 = await ntfyPublish(ntfyMessage(topic, `⏰ Υπενθύμιση: ${name}`, secondAt));
+          if (r2.ok) okText += ` Δεύτερη ειδοποίηση ${atText(secondAt)}.`;
+          else errText = "Η δεύτερη ειδοποίηση ΔΕΝ στάλθηκε (η πρώτη στάλθηκε κανονικά).";
+        }
+      }
+
+      // The sheet may have been closed (or reopened for someone else) meanwhile.
+      if (session !== alarmSession || !alarmModal.classList.contains("open")) {
+        showToast(errText && !okText ? errText : okText + (errText ? " " + errText : ""));
+        return;
+      }
+      alarmSending = false;
+      if (r1.ok) {
+        alarmDone = true;                         // first alarm is set: never send it twice
+        alarmSetBtn.textContent = "Ορίστηκε ✓";
+        alarmSetBtn.disabled = true;
+        alarmCancelBtn.textContent = "Κλείσιμο";
+      } else {
+        alarmSetBtn.textContent = "Ορισμός";
+        updateAlarmPreview();                     // re-enables «Ορισμός» for a manual retry
+      }
+      setAlarmMsg(alarmInfoEl, okText);
+      setAlarmMsg(alarmErrorEl, errText);
+    }
+
+    // Store window: «Δοκιμαστική ειδοποίηση» sends at once to the topic typed there.
+    let ntfyTestSending = false;
+    async function sendNtfyTest() {
+      if (ntfyTestSending) return;
+      const topic = storeNtfyTopicInput.value.trim();
+      setAlarmMsg(storeNtfyErrorEl, "");
+      setAlarmMsg(storeNtfyInfoEl, "");
+      if (!topic) { setAlarmMsg(storeNtfyErrorEl, "Γράψε πρώτα ένα όνομα."); return; }
+      if (!NTFY_TOPIC_RE.test(topic)) { setAlarmMsg(storeNtfyErrorEl, NTFY_TOPIC_HELP); return; }
+      ntfyTestSending = true;
+      storeNtfyTestBtn.disabled = true;
+      storeNtfyTestBtn.textContent = "Αποστολή…";
+      const r = await ntfyPublish(ntfyMessage(topic, "Δοκιμή από Εργάνη QR", null));
+      ntfyTestSending = false;
+      storeNtfyTestBtn.disabled = false;
+      storeNtfyTestBtn.textContent = "Δοκιμαστική ειδοποίηση";
+      if (r.ok) setAlarmMsg(storeNtfyInfoEl, "✅ Στάλθηκε. Κοίτα το κινητό σου.");
+      else setAlarmMsg(storeNtfyErrorEl, r.timeout ? "Δεν στάλθηκε (δεν ήρθε απάντηση)." : "Δεν στάλθηκε. Έλεγξε τη σύνδεση και ξαναδοκίμασε.");
+    }
+
     function canEditTicks() {
       const role = (currentUserDoc && currentUserDoc.role) || null;
       if (role === "admin") return true;
@@ -3547,6 +3942,8 @@
       detEditBtn.hidden   = !(isAdminRole || perms.editEmployees);
       detDeleteBtn.hidden = !(isAdminRole || perms.deleteEmployees);
       detQrBtn.hidden     = !(isAdminRole || perms.showQR);
+      // ⏰ only when this store has an ntfy name AND the user may show QR codes
+      detAlarmRow.hidden  = !(currentStoreTopic() && (isAdminRole || perms.showQR));
 
       empDetailModal.classList.add("open");
     }
@@ -3679,7 +4076,14 @@
       const name = storeNameInput.value.trim();
       const address = storeAddressInput.value.trim();
       if (!name) return;
-      await saveStore(name, address, storeShowScheduleInput.checked);
+      const ntfyTopic = storeNtfyTopicInput.value.trim();   // empty = alarms off
+      if (ntfyTopic && !NTFY_TOPIC_RE.test(ntfyTopic)) {
+        setAlarmMsg(storeNtfyInfoEl, "");
+        setAlarmMsg(storeNtfyErrorEl, NTFY_TOPIC_HELP);
+        storeNtfyTopicInput.focus();
+        return;                                             // nothing saved
+      }
+      await saveStore(name, address, storeShowScheduleInput.checked, ntfyTopic);
       closeStoreModal();
     });
     storesListEl.addEventListener("click", (e) => {
@@ -3706,7 +4110,8 @@
       if (!name || !code) return;
       // Only save schedule if at least one day has hours
       const finalSchedule = scheduleHasContent(schedule) ? schedule : null;
-      await saveEmployee(name, code, finalSchedule);
+      const alarmHours = validAlarmHours(Number(alarmHoursInput.value));
+      await saveEmployee(name, code, finalSchedule, alarmHours);
       closeAddModal();
     });
 
@@ -3782,6 +4187,18 @@
       closeEmployeeDetail();
       openEmployeeModal(id);
     });
+    detAlarmBtn.addEventListener("click", () => {
+      const emp = employees.find((x) => x.id === detailEmpId);
+      closeEmployeeDetail();
+      openAlarmModal(emp);
+    });
+    // Alarm sheet
+    alarmModal.addEventListener("change", updateAlarmPreview);   // radios + selects
+    alarmOtherTime.addEventListener("input", updateAlarmPreview);
+    alarmSetBtn.addEventListener("click", sendAlarm);
+    alarmCancelBtn.addEventListener("click", closeAlarmModal);
+    alarmModal.addEventListener("click", (e) => { if (e.target === alarmModal) closeAlarmModal(); });
+    storeNtfyTestBtn.addEventListener("click", sendNtfyTest);
     detDeleteBtn.addEventListener("click", async () => {
       const id = detailEmpId;
       if (!id) return;
@@ -3803,6 +4220,7 @@
         else if (importModal.classList.contains("open")) closeImportModal();
         else if (schedImportModal.classList.contains("open")) closeSchedImportModal();
         // Escape must not discard the just-created credentials panel
+        else if (alarmModal.classList.contains("open")) closeAlarmModal();
         else if (userModal.classList.contains("open")) { if (userCreatedPanel.hidden) closeUserModal(); }
         else if (storeModal.classList.contains("open")) closeStoreModal();
         else if (addModal.classList.contains("open")) closeAddModal();
