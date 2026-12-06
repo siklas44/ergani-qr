@@ -3723,6 +3723,7 @@
     // Greek day words. Alarms span at most yesterday..tomorrow (start can be
     // yesterday's overnight shift; 12 h + 5 min from today ends tomorrow).
     const MS_PER_DAY = 86400000;
+    const MS_PER_HOUR = 3600000;
     function dayDiff(d) {                         // -1 yesterday, 0 today, 1 tomorrow (local midnights)
       const a = new Date(d); a.setHours(0, 0, 0, 0);
       const b = new Date();  b.setHours(0, 0, 0, 0);
@@ -3784,13 +3785,36 @@
       return r ? r.value : "now";
     }
 
+    // Start-of-work rule — the SAME for «Άλλη ώρα» and «Ώρα προγράμματος»:
+    //  - start HH:MM later than now → it was YESTERDAY's start (a night shift in
+    //    progress), unless start + hours has already passed → then TONIGHT's;
+    //  - start HH:MM not later than now → TODAY's start.
+    // A final alarm still in the past is refused by the caller.
+    // e.g. 01:30 & 22:00 → yesterday;  20:00 & 22:00 (8 h) → tonight.
+    function resolveStart(hm, hours) {
+      const now = Date.now();
+      const today = dateAt(hm, 0);
+      if (today.getTime() <= now) return today;
+      const yesterday = dateAt(hm, -1);
+      return yesterday.getTime() + hours * MS_PER_HOUR > now ? yesterday : today;
+    }
+
     // Start of work as a Date (this device's clock), or null if not chosen yet.
-    // «Άλλη ώρα» always means today.
     function alarmStartDate() {
       const mode = alarmFromMode();
-      if (mode === "schedule" && alarmSched) return dateAt(alarmSched.hm, alarmSched.dayOffset);
-      if (mode === "other") return alarmOtherTime.value ? dateAt(alarmOtherTime.value, 0) : null;
+      const hours = Number(alarmHoursSel.value);
+      if (mode === "schedule" && alarmSched) return resolveStart(alarmSched.hm, hours);
+      if (mode === "other") return alarmOtherTime.value ? resolveStart(alarmOtherTime.value, hours) : null;
       return new Date();
+    }
+
+    // «Ώρα προγράμματος (22:00)» or «… (χθες 22:00)», for the day the rule picks.
+    function updateSchedLabel() {
+      if (!alarmSched) { alarmFromSchedLabel.textContent = "Ώρα προγράμματος"; return; }
+      const start = resolveStart(alarmSched.hm, Number(alarmHoursSel.value));
+      alarmFromSchedLabel.textContent = dayDiff(start) === -1
+        ? `Ώρα προγράμματος (χθες ${alarmSched.hm})`
+        : `Ώρα προγράμματος (${alarmSched.hm})`;
     }
 
     // { first, second|null, hours } or null when the start time is missing.
@@ -3798,7 +3822,7 @@
       const start = alarmStartDate();
       if (!start) return null;
       const hours = Number(alarmHoursSel.value);
-      const first = new Date(start.getTime() + hours * 3600 * 1000);
+      const first = new Date(start.getTime() + hours * MS_PER_HOUR);
       const extraMin = Number(alarmSecondSel.value);
       const second = extraMin ? new Date(first.getTime() + extraMin * 60 * 1000) : null;
       return { first, second, hours };
@@ -3812,6 +3836,7 @@
     // Live preview + whether «Ορισμός» may be pressed.
     function updateAlarmPreview() {
       alarmOtherTime.hidden = alarmFromMode() !== "other";
+      updateSchedLabel();                         // the day can change with «Μετά από» or the clock
       if (alarmDone || alarmSending) return;
       const t = alarmTargets();
       let ok = false;
@@ -3842,11 +3867,9 @@
       alarmSecondSel.value = "5";
       alarmSched = scheduleStart(emp);
       alarmFromSchedRow.hidden = !alarmSched;
-      alarmFromSchedLabel.textContent = !alarmSched ? "Ώρα προγράμματος"
-        : alarmSched.dayOffset === 0 ? `Ώρα προγράμματος (${alarmSched.hm})`
-        : `Ώρα προγράμματος (χθες ${alarmSched.hm})`;
-      // Opens on today's roster start when there is one, otherwise on «Τώρα».
-      const defMode = alarmSched && alarmSched.dayOffset === 0 ? "schedule" : "now";
+      // Opens on «Ώρα προγράμματος» whenever the roster offers one (today's start,
+      // or yesterday's overnight start); otherwise on «Τώρα». Label: updateSchedLabel().
+      const defMode = alarmSched ? "schedule" : "now";
       alarmModal.querySelector(`input[name="alarmFrom"][value="${defMode}"]`).checked = true;
       alarmOtherTime.value = "";
       setAlarmMsg(alarmErrorEl, "");
