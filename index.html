@@ -923,10 +923,13 @@
       color: var(--text);
     }
     .week-grid input[type="time"] {
+      display: block;
+      min-width: 0;                 /* may shrink to its column instead of pushing it wider */
+      max-width: 100%;
       padding: 8px 10px;
       border: 1px solid var(--border);
       border-radius: 8px;
-      font-size: 0.92rem;
+      font-size: 1rem;              /* 16px: iPhones zoom in on smaller input text */
       width: 100%;
       outline: none;
     }
@@ -943,6 +946,48 @@
       cursor: pointer;
     }
     .week-grid .off-toggle input { width: 16px; height: 16px; }
+
+    /* One wrapper per day. Wide screens: `display: contents`, so the four
+       controls sit in the 4-column grid exactly as before. */
+    .week-grid .wg-row { display: contents; }
+    /* Phones: each day becomes two lines — "Δευτέρα … ☐ Ρεπό" / [από] [έως] —
+       so nothing runs off the right edge. */
+    @media (max-width: 480px) {
+      .week-grid { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
+      .week-grid .wg-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        grid-template-areas: "day off" "from to";
+        gap: 4px 8px;
+        align-items: center;
+        padding: 6px 0;
+        border-bottom: 1px solid var(--border);
+      }
+      .week-grid .wg-row:last-child { border-bottom: none; }
+      .week-grid .wg-row .day { grid-area: day; }
+      .week-grid .wg-row .off-toggle { grid-area: off; justify-self: end; }
+      .week-grid .wg-row input[data-field="from"] { grid-area: from; }
+      .week-grid .wg-row input[data-field="to"] { grid-area: to; }
+    }
+    /* Phones and any touch screen: «Ρεπό» is a full 44px finger target. */
+    @media (max-width: 480px), (pointer: coarse) {
+      .week-grid .off-toggle { min-height: 44px; min-width: 44px; padding: 0 4px; gap: 8px; font-size: 1rem; }
+      .week-grid .off-toggle input { width: 22px; height: 22px; }
+      .week-grid input[type="time"] { min-height: 44px; }
+    }
+
+    /* iPhone Safari draws time boxes wider than `width: 100%` unless their
+       native look is switched off (picker still opens on tap). iOS-only test. */
+    @supports (-webkit-touch-callout: none) {
+      .week-grid input[type="time"], #alarmOtherTime {
+        -webkit-appearance: none;
+        appearance: none;
+      }
+      .week-grid input[type="time"]::-webkit-date-and-time-value,
+      #alarmOtherTime::-webkit-date-and-time-value { text-align: left; }
+    }
+    /* Alarm sheet «Άλλη ώρα»: fit the sheet like the dropdowns do. */
+    #alarmOtherTime { display: block; width: 100%; min-width: 0; max-width: 100%; min-height: 44px; }
 
     /* Weekly schedule in detail view */
     .week-table {
@@ -1758,10 +1803,12 @@
         const v = schedule[d.key] || {};
         const off = v.off || (!v.from && !v.to);
         return `
+          <div class="wg-row">
           <div class="day">${d.label}</div>
           <input type="time" data-day="${d.key}" data-field="from" value="${v.from || ""}" ${off ? "disabled" : ""}>
           <input type="time" data-day="${d.key}" data-field="to"   value="${v.to   || ""}" ${off ? "disabled" : ""}>
           <label class="off-toggle"><input type="checkbox" data-day="${d.key}" data-field="off" ${off ? "checked" : ""}> Ρεπό</label>
+          </div>
         `;
       }).join("");
     }
@@ -3673,30 +3720,60 @@
     function hhmm(d) {
       return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
     }
-    // Greek "at"/"for" phrases; an alarm can fall on the next day (e.g. 22:00 + 8h).
-    function isToday(d) { return d.toDateString() === new Date().toDateString(); }
-    function atText(d)  { return (isToday(d) ? "στις " : "αύριο στις ") + hhmm(d); }      // "στις 17:00"
-    function forText(d) { return (isToday(d) ? "για τις " : "για αύριο στις ") + hhmm(d); } // "για τις 17:00"
-    // "HH:MM" -> that time TODAY on this device.
-    function todayAt(hm) {
+    // Greek day words. Alarms span at most yesterday..tomorrow (start can be
+    // yesterday's overnight shift; 12 h + 5 min from today ends tomorrow).
+    const MS_PER_DAY = 86400000;
+    function dayDiff(d) {                         // -1 yesterday, 0 today, 1 tomorrow (local midnights)
+      const a = new Date(d); a.setHours(0, 0, 0, 0);
+      const b = new Date();  b.setHours(0, 0, 0, 0);
+      return Math.round((a - b) / MS_PER_DAY);    // round: a DST day is 23 or 25 h
+    }
+    const DAY_WORD = { "-1": "χθες", "1": "αύριο" };
+    function atText(d) {                          // "στις 17:00" / "αύριο στις 02:10"
+      const w = DAY_WORD[dayDiff(d)];
+      return (w ? w + " " : "") + "στις " + hhmm(d);
+    }
+    function forText(d) {                         // "για τις 17:00" / "για αύριο στις 02:10"
+      const w = DAY_WORD[dayDiff(d)];
+      return w ? `για ${w} στις ${hhmm(d)}` : `για τις ${hhmm(d)}`;
+    }
+    // "HH:MM" -> that time on this device's local calendar.
+    // dayOffset: 0 = today, -1 = yesterday (setDate keeps local midnights, DST-safe).
+    function dateAt(hm, dayOffset) {
       const [h, m] = hm.split(":").map(Number);
       const d = new Date();
+      d.setDate(d.getDate() + dayOffset);
       d.setHours(h, m, 0, 0);
       return d;
     }
-    // Today's scheduled start ("09:00") from the employee's roster, or null
-    // when there is none / today is a rest day.
-    function scheduleStartToday(emp) {
+    const HM_RE = /^\d{1,2}:\d{2}$/;
+    function dayKeyOf(d) { return ["sun","mon","tue","wed","thu","fri","sat"][d.getDay()]; }
+    function minutesOf(hm) { const [h, m] = hm.split(":").map(Number); return h * 60 + m; }
+    // Roster start offered as «Ώρα προγράμματος»:
+    //  - today's `from` when today is a working day        → { hm, dayOffset: 0 }
+    //  - else yesterday's `from` if yesterday was an overnight
+    //    shift (its `to` is earlier than its `from`, 22:00–06:00) → { hm, dayOffset: -1 }
+    //  - else null (option hidden)
+    function scheduleStart(emp) {
       const s = emp && emp.schedule;
       if (!s || typeof s !== "object") return null;
-      const v = s[todayDayKey()];
-      if (!v || v.off || typeof v.from !== "string" || !/^\d{1,2}:\d{2}$/.test(v.from)) return null;
-      return v.from;
+      const today = s[todayDayKey()];
+      if (today && !today.off && typeof today.from === "string" && HM_RE.test(today.from)) {
+        return { hm: today.from, dayOffset: 0 };
+      }
+      const yd = new Date();
+      yd.setDate(yd.getDate() - 1);
+      const y = s[dayKeyOf(yd)];
+      if (y && !y.off && typeof y.from === "string" && typeof y.to === "string" &&
+          HM_RE.test(y.from) && HM_RE.test(y.to) && minutesOf(y.to) < minutesOf(y.from)) {
+        return { hm: y.from, dayOffset: -1 };
+      }
+      return null;
     }
 
     // ── Alarm sheet ──
     let alarmEmp = null;          // employee the open sheet is about
-    let alarmSchedFrom = null;    // today's roster start for that employee, or null
+    let alarmSched = null;        // { hm, dayOffset } roster start for that employee, or null
     let alarmSession = 0;         // bumps on every open, so a late reply can't touch a newer sheet
     let alarmSending = false;     // double-tap guard
     let alarmDone = false;        // after a successful send the sheet cannot send again
@@ -3707,11 +3784,12 @@
       return r ? r.value : "now";
     }
 
-    // Start of work as a Date (today, this device's clock), or null if not chosen yet.
+    // Start of work as a Date (this device's clock), or null if not chosen yet.
+    // «Άλλη ώρα» always means today.
     function alarmStartDate() {
       const mode = alarmFromMode();
-      if (mode === "schedule" && alarmSchedFrom) return todayAt(alarmSchedFrom);
-      if (mode === "other") return alarmOtherTime.value ? todayAt(alarmOtherTime.value) : null;
+      if (mode === "schedule" && alarmSched) return dateAt(alarmSched.hm, alarmSched.dayOffset);
+      if (mode === "other") return alarmOtherTime.value ? dateAt(alarmOtherTime.value, 0) : null;
       return new Date();
     }
 
@@ -3740,7 +3818,8 @@
       if (!t) {
         alarmPreviewEl.textContent = "Γράψε την ώρα που ξεκίνησε.";
       } else if (t.first.getTime() <= Date.now()) {
-        alarmPreviewEl.textContent = `Η ώρα ${hhmm(t.first)} έχει ήδη περάσει. Δεν θα σταλεί τίποτα.`;
+        const w = DAY_WORD[dayDiff(t.first)];
+        alarmPreviewEl.textContent = `Η ώρα ${hhmm(t.first)}${w ? ` (${w})` : ""} έχει ήδη περάσει. Δεν θα σταλεί τίποτα.`;
       } else {
         alarmPreviewEl.textContent = `Θα χτυπήσει ${atText(t.first)}` +
           (t.second ? ` και ξανά ${atText(t.second)}` : "");
@@ -3761,10 +3840,14 @@
       const h = validAlarmHours(emp.alarmHours);
       alarmHoursSel.value = String(h || ALARM_DEFAULT_HOURS);
       alarmSecondSel.value = "5";
-      alarmSchedFrom = scheduleStartToday(emp);
-      alarmFromSchedRow.hidden = !alarmSchedFrom;
-      alarmFromSchedLabel.textContent = alarmSchedFrom ? `Ώρα προγράμματος (${alarmSchedFrom})` : "Ώρα προγράμματος";
-      alarmModal.querySelector('input[name="alarmFrom"][value="now"]').checked = true;
+      alarmSched = scheduleStart(emp);
+      alarmFromSchedRow.hidden = !alarmSched;
+      alarmFromSchedLabel.textContent = !alarmSched ? "Ώρα προγράμματος"
+        : alarmSched.dayOffset === 0 ? `Ώρα προγράμματος (${alarmSched.hm})`
+        : `Ώρα προγράμματος (χθες ${alarmSched.hm})`;
+      // Opens on today's roster start when there is one, otherwise on «Τώρα».
+      const defMode = alarmSched && alarmSched.dayOffset === 0 ? "schedule" : "now";
+      alarmModal.querySelector(`input[name="alarmFrom"][value="${defMode}"]`).checked = true;
       alarmOtherTime.value = "";
       setAlarmMsg(alarmErrorEl, "");
       setAlarmMsg(alarmInfoEl, "");
