@@ -26,23 +26,41 @@ Multi-store, role-based (admin / manager / cashier).
 ## Ρόλοι
 | Ρόλος | Δικαιώματα |
 |---|---|
-| `admin` | Όλα: stores CRUD, users CRUD, employees CRUD, anywhere |
+| `platform` | Μόνο λίστα πελατών (tenants): νέος πελάτης + πρώτος ιδιοκτήτης, ενεργός/ανενεργός. ΔΕΝ βλέπει καταστήματα/χρήστες/εργαζόμενους |
+| `admin` χωρίς `tenantId` | «Παλιός» admin όλων (μεταβατικό, μέχρι να οριστούν τα 2 email του Φώτη) |
+| `owner` (ή `admin` με `tenantId`) | Ό,τι ο παλιός admin, μόνο για τον δικό του πελάτη |
 | `manager` | Διαχείριση εργαζομένων στα assigned καταστήματα |
 | `cashier` | Εμφανίζει QR εργαζομένων στα assigned καταστήματα |
 
 Δικαιώματα ανά χρήστη ορίζονται από admin (checkboxes), όχι hardcoded.
 
+## Πολλοί πελάτες (tenants) — PR «multi-client»
+- Κάθε store και κάθε user έχει `tenantId` (εργαζόμενοι ΔΕΝ μετακινούνται, ακολουθούν το store).
+- Απομόνωση στα `firestore.rules`: `hasStore` ελέγχει ΚΑΙ ότι το store ανήκει στον πελάτη του χρήστη
+  (αλλιώς ένας owner θα έβαζε ξένο store στα storeIds χρήστη του). Ανενεργός πελάτης → καμία πρόσβαση.
+- Owners ρωτούν με `where("tenantId","==",…)` χωρίς orderBy (θα ήθελε composite index) — ταξινόμηση στον browser.
+- Πρώτος πελάτης: id `client-1`, όνομα «Πελάτης 1». Μεταφορά/αναίρεση/αντίγραφο από tab «🏢 Πελάτες» (μόνο παλιός admin).
+- Παλιοί κανόνες για άμεση επιστροφή: `firestore.rules.previous`. Έλεγχοι κανόνων: `tests/firestore-rules.test.mjs`.
+- **2026-12-06, Φώτης:** «θα μπαίνεις online και θα κάνεις ό,τι θες σ' ένα κατάστημα» → ΟΧΙ δεύτερο Firebase·
+  δοκιμές στη ζωντανή εφαρμογή σε «Δοκιμαστικό πελάτη». Γιατί: απλότητα, ένα σύστημα.
+- **2026-12-06, Φώτης:** «Δε χρειάζεται να φτιάξουμε τον τρόπο που θα το αγοράσει κάποιος· όλοι οι υπόλοιποι
+  μηχανισμοί όμως πρέπει να υπάρχουν». Γιατί: πώληση σε άλλα μαγαζιά αργότερα.
+- Σχέδιο & ανοιχτά ερωτήματα: https://claude.ai/artifact/Ux284Ga7yGB9jReJyo3ozr
+
 ## Data Model (Firestore)
 ```
+/tenants/{tenantId}
+  name, active: boolean, createdAt, createdBy        (delete: απαγορεύεται στους κανόνες)
+
 /users/{uid}
-  email, role: "admin"|"manager"|"cashier", name?, storeIds: [string],
+  email, role: "platform"|"admin"|"owner"|"manager"|"cashier", tenantId?, name?, storeIds: [string],
   permissions: {
     viewEmployees, showQR, scanQR, addEmployees, editEmployees, deleteEmployees
   },
   createdAt, createdBy
 
 /stores/{storeId}
-  name, address?, showSchedule?: boolean, ntfyTopic?: string|null, createdAt, createdBy
+  tenantId?, name, address?, showSchedule?: boolean, ntfyTopic?: string|null, createdAt, createdBy
 
 /stores/{storeId}/employees/{empId}
   name, code, schedule: { mon:{from,to|off}, tue:..., ..., sun:... },
@@ -56,6 +74,8 @@ Multi-store, role-based (admin / manager / cashier).
 ## Files
 - `index.html` — main app (~2900 γραμμές)
 - `firestore.rules` — security rules (apply to Firebase Console manually)
+- `firestore.rules.previous` — οι κανόνες πριν τους «πελάτες» (για επιστροφή σε 1 λεπτό)
+- `tests/firestore-rules.test.mjs` — αυτόματοι έλεγχοι κανόνων (emulator)
 - `manifest.json` — PWA manifest για Add-to-Home-Screen
 - `lib/jsQR.js` — vendored QR scanner (camera decode)
 - `lib/qrcode-gen.js` — vendored QR generator (UTF-8-safe display)
