@@ -1,5 +1,10 @@
 rules_version = '2';
 
+// Multi-client ("tenant") rules.
+// - Works BEFORE the migration (nothing has a tenantId → behaves like the old rules)
+//   and AFTER it (every store/user carries tenantId → each client sees only its own data).
+// - Old rules for instant rollback: firestore.rules.previous
+
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -8,88 +13,171 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function userPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
     function userExists() {
-      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      return signedIn() && exists(userPath());
     }
 
-    function userDoc() {
-      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    function me() {
+      return get(userPath()).data;
     }
 
-    function isAdmin() {
-      return signedIn() && userExists() && userDoc().role == 'admin';
+    function myRole() {
+      return me().get('role', null);
+    }
+
+    function myTenant() {
+      return me().get('tenantId', null);
+    }
+
+    // No tenant (pre-migration data) counts as active. A tenantId pointing to a
+    // missing tenant doc fails closed (get() → null → error → deny).
+    function tenantActive(t) {
+      return t == null
+        || get(/databases/$(database)/documents/tenants/$(t)).data.get('active', true) != false;
+    }
+
+    // Global admin from before tenants existed (no tenantId). Sees everything.
+    function isLegacyAdmin() {
+      return userExists() && myRole() == 'admin' && myTenant() == null;
+    }
+
+    // Platform admin: manages the tenant list only, never a tenant's stores/employees.
+    function isPlatform() {
+      return userExists() && myRole() == 'platform' && myTenant() == null;
+    }
+
+    // Owner of an active tenant ('admin' with a tenantId = migrated admin = owner).
+    function isOwner() {
+      return userExists()
+        && myRole() in ['owner', 'admin']
+        && myTenant() != null
+        && tenantActive(myTenant());
     }
 
     function isBootstrapAdmin() {
       return signedIn() && request.auth.token.email == 'siklas44@gmail.com';
     }
 
+    function storeTenantOf(storeId) {
+      return get(/databases/$(database)/documents/stores/$(storeId)).data.get('tenantId', null);
+    }
+
+    function ownsStore(storeId) {
+      return isLegacyAdmin() || (isOwner() && storeTenantOf(storeId) == myTenant());
+    }
+
+    // Assigned to the store AND the store belongs to the user's own (active) tenant.
+    // The tenant check stops an owner from assigning another client's store to a user.
     function hasStore(storeId) {
-      return signedIn() && userExists()
-        && userDoc().storeIds is list
-        && storeId in userDoc().storeIds;
+      return userExists()
+        && me().get('storeIds', null) is list
+        && storeId in me().storeIds
+        && storeTenantOf(storeId) == myTenant()
+        && tenantActive(myTenant());
     }
 
     function hasPermission(perm) {
-      return signedIn() && userExists()
-        && userDoc().permissions is map
-        && userDoc().permissions[perm] == true;
+      return userExists()
+        && me().get('permissions', null) is map
+        && me().permissions.get(perm, false) == true;
+    }
+
+    // ─── /tenants/{tenantId} ──────────────────────────────────
+    match /tenants/{tenantId} {
+      allow get: if isLegacyAdmin() || isPlatform()
+        || (userExists() && myTenant() == tenantId);
+      allow list: if isLegacyAdmin() || isPlatform();
+      allow create, update: if (isLegacyAdmin() || isPlatform())
+        && request.resource.data.name is string
+        && request.resource.data.active is bool;
+      allow delete: if false;
     }
 
     // ─── /users/{uid} ─────────────────────────────────────────
     match /users/{uid} {
-      // Read: own doc OR admin
-      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow get: if signedIn() && (
+        request.auth.uid == uid
+        || isLegacyAdmin()
+        || (isOwner() && resource.data.get('tenantId', null) == myTenant())
+      );
+      // Owners must query with where("tenantId", "==", <their tenant>)
+      allow list: if isLegacyAdmin()
+        || (isOwner() && resource.data.tenantId == myTenant());
 
-      // Create:
-      //  - admin can create any user doc (admin-creates-user flow)
-      //  - bootstrap admin self-creates as admin
-      //  - other emails self-create with role=null (pending)
       allow create: if signedIn() && (
-        isAdmin() ||
-        (request.auth.uid == uid
-         && request.resource.data.email == request.auth.token.email
-         && (
-           (isBootstrapAdmin() && request.resource.data.role == 'admin') ||
-           (!isBootstrapAdmin() && request.resource.data.role == null)
-         ))
+        isLegacyAdmin()
+        || (isOwner()
+            && request.resource.data.tenantId == myTenant()
+            && request.resource.data.role in ['owner', 'manager', 'cashier'])
+        || (isPlatform()
+            && request.resource.data.role == 'owner'
+            && request.resource.data.tenantId is string
+            && exists(/databases/$(database)/documents/tenants/$(request.resource.data.tenantId)))
+        || (request.auth.uid == uid
+            && request.resource.data.email == request.auth.token.email
+            && !('tenantId' in request.resource.data)
+            && (
+              (isBootstrapAdmin() && request.resource.data.role == 'admin') ||
+              (!isBootstrapAdmin() && request.resource.data.role == null)
+            ))
       );
 
-      // Update / delete: admin only
-      allow update, delete: if isAdmin();
+      allow update: if isLegacyAdmin()
+        || (isOwner()
+            && resource.data.get('tenantId', null) == myTenant()
+            && request.resource.data.get('tenantId', null) == myTenant()
+            && request.resource.data.get('role', null) in ['owner', 'manager', 'cashier']);
+
+      allow delete: if isLegacyAdmin()
+        || (isOwner() && resource.data.get('tenantId', null) == myTenant());
     }
 
     // ─── /stores/{storeId} ────────────────────────────────────
     match /stores/{storeId} {
-      // Read: admin OR user assigned to this store
-      allow read: if isAdmin() || hasStore(storeId);
-      // Write (CRUD stores): admin only
-      allow write: if isAdmin();
+      allow get: if isLegacyAdmin()
+        || (isOwner() && resource.data.get('tenantId', null) == myTenant())
+        || (userExists()
+            && me().get('storeIds', null) is list
+            && storeId in me().storeIds
+            && resource.data.get('tenantId', null) == myTenant()
+            && tenantActive(myTenant()));
+      // Owners must query with where("tenantId", "==", <their tenant>)
+      allow list: if isLegacyAdmin()
+        || (isOwner() && resource.data.tenantId == myTenant());
+      allow create: if isLegacyAdmin()
+        || (isOwner() && request.resource.data.tenantId == myTenant());
+      allow update: if isLegacyAdmin()
+        || (isOwner()
+            && resource.data.get('tenantId', null) == myTenant()
+            && request.resource.data.get('tenantId', null) == myTenant());
+      allow delete: if isLegacyAdmin()
+        || (isOwner() && resource.data.get('tenantId', null) == myTenant());
 
       // Employees subcollection
       match /employees/{empId} {
-        // Read: admin OR (assigned + viewEmployees permission)
-        allow read: if isAdmin() ||
+        allow read: if ownsStore(storeId) ||
           (hasStore(storeId) && hasPermission('viewEmployees'));
 
-        // Create: admin OR (assigned + addEmployees)
-        allow create: if isAdmin() ||
+        allow create: if ownsStore(storeId) ||
           (hasStore(storeId) && hasPermission('addEmployees'));
 
         // Update:
-        //  - admin
+        //  - owner / legacy admin
         //  - or assigned + editEmployees (full edit)
         //  - or assigned + tickDays AND only weekTicks field is being changed
-        //  - or assigned + deleteEmployees AND only archive fields are being changed (soft delete / restore)
-        allow update: if isAdmin()
+        //  - or assigned + deleteEmployees AND only archive fields (soft delete / restore)
+        allow update: if ownsStore(storeId)
           || (hasStore(storeId) && hasPermission('editEmployees'))
           || (hasStore(storeId) && hasPermission('tickDays')
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['weekTicks']))
           || (hasStore(storeId) && hasPermission('deleteEmployees')
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['archived', 'archivedAt']));
 
-        // Delete: admin OR (assigned + deleteEmployees)
-        allow delete: if isAdmin() ||
+        allow delete: if ownsStore(storeId) ||
           (hasStore(storeId) && hasPermission('deleteEmployees'));
       }
     }
