@@ -58,9 +58,7 @@ service cloud.firestore {
         && tenantActive(myTenant());
     }
 
-    function isBootstrapAdmin() {
-      return signedIn() && request.auth.token.email == 'siklas44@gmail.com';
-    }
+    // No e-mail is written here: platform admins and owners are set from inside the app.
 
     function storeTenantOf(storeId) {
       return get(/databases/$(database)/documents/stores/$(storeId)).data.get('tenantId', null);
@@ -103,10 +101,14 @@ service cloud.firestore {
         request.auth.uid == uid
         || isLegacyAdmin()
         || (isOwner() && resource.data.get('tenantId', null) == myTenant())
+        || (isPlatform() && resource.data.get('role', null) in ['owner', 'platform'])
       );
-      // Owners must query with where("tenantId", "==", <their tenant>)
+      // Owners must query with where("tenantId", "==", <their tenant>).
+      // Platform admins see only owners and platform admins (where("role", "==", …)),
+      // never managers, cashiers or employees.
       allow list: if isLegacyAdmin()
-        || (isOwner() && resource.data.tenantId == myTenant());
+        || (isOwner() && resource.data.tenantId == myTenant())
+        || (isPlatform() && resource.data.role in ['owner', 'platform']);
 
       allow create: if signedIn() && (
         isLegacyAdmin()
@@ -117,13 +119,14 @@ service cloud.firestore {
             && request.resource.data.role == 'owner'
             && request.resource.data.tenantId is string
             && exists(/databases/$(database)/documents/tenants/$(request.resource.data.tenantId)))
+        || (isPlatform()
+            && request.resource.data.role == 'platform'
+            && !('tenantId' in request.resource.data))
+        // Self sign-up: allowed only without any role (= no access until someone grants it)
         || (request.auth.uid == uid
             && request.resource.data.email == request.auth.token.email
             && !('tenantId' in request.resource.data)
-            && (
-              (isBootstrapAdmin() && request.resource.data.role == 'admin') ||
-              (!isBootstrapAdmin() && request.resource.data.role == null)
-            ))
+            && request.resource.data.role == null)
       );
 
       allow update: if isLegacyAdmin()
@@ -132,8 +135,11 @@ service cloud.firestore {
             && request.resource.data.get('tenantId', null) == myTenant()
             && request.resource.data.get('role', null) in ['owner', 'manager', 'cashier']);
 
+      // Platform admins can remove owners and other platform admins (never themselves)
       allow delete: if isLegacyAdmin()
-        || (isOwner() && resource.data.get('tenantId', null) == myTenant());
+        || (isOwner() && resource.data.get('tenantId', null) == myTenant())
+        || (isPlatform() && request.auth.uid != uid
+            && resource.data.get('role', null) in ['owner', 'platform']);
     }
 
     // ─── /stores/{storeId} ────────────────────────────────────

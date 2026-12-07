@@ -537,6 +537,16 @@
     .tenant-card .tenant-meta { color: var(--muted); font-size: 0.9rem; }
     .tenant-card .tenant-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
     .tenant-card .tenant-actions .btn { min-height: 44px; }
+    .tenant-owners { margin-top: 10px; }
+    .owner-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-height: 44px;
+      word-break: break-all;
+    }
+    .owner-row .icon-btn { min-width: 44px; min-height: 44px; }
     .switch-row.switch-green input:checked + .switch-track { background: #16a34a; }
     .tenant-tag {
       display: inline-block;
@@ -1262,6 +1272,17 @@
         </div>
         <button class="add-btn" id="addTenantBtn">+ Νέος Πελάτης</button>
         <div class="list" id="tenantsList"></div>
+        <div id="platformAdminsBox" class="tenant-box">
+          <h3>Διαχειριστές λίστας πελατών</h3>
+          <p>Βλέπουν μόνο τη λίστα πελατών και τους ιδιοκτήτες τους. Δεν βλέπουν καταστήματα, χρήστες ή εργαζόμενους.</p>
+          <div id="platformAdminsList"></div>
+          <button type="button" class="btn btn-secondary btn-tall" id="addPlatformAdminBtn">+ Διαχειριστής</button>
+        </div>
+        <div id="finishTransitionBox" class="tenant-box" hidden>
+          <h3>Τέλος μετάβασης</h3>
+          <p id="finishTransitionText"></p>
+          <button type="button" class="btn btn-secondary btn-tall" id="finishTransitionBtn">Γίνομαι Ιδιοκτήτης του «Πελάτη 1»</button>
+        </div>
         <div id="legacyToolsBox" class="tenant-box" hidden>
           <h3>Ασφάλεια δεδομένων</h3>
           <p>Κατεβάζει ένα αρχείο με όλα τα καταστήματα, τους εργαζόμενους και τους χρήστες. Δεν αλλάζει τίποτα.</p>
@@ -1547,6 +1568,7 @@
             <label class="radio-pill" data-role="cashier"><input type="radio" name="role" value="cashier"> 💰 Ταμίας</label>
             <label class="radio-pill" data-role="manager"><input type="radio" name="role" value="manager"> 🧑‍💼 Υπεύθυνος</label>
             <label class="radio-pill" data-role="owner" id="rolePillOwner" hidden><input type="radio" name="role" value="owner"> 👑 Ιδιοκτήτης</label>
+            <label class="radio-pill" data-role="platform" id="rolePillPlatform" hidden><input type="radio" name="role" value="platform"> 🏢 Λίστα πελατών</label>
             <label class="radio-pill" data-role="admin" id="rolePillAdmin"><input type="radio" name="role" value="admin"> 👑 Admin</label>
           </div>
         </div>
@@ -1709,7 +1731,6 @@
     const secondaryAuth = secondaryApp.auth();
     secondaryAuth.setPersistence(firebase.auth.Auth.Persistence.NONE);
 
-    const BOOTSTRAP_ADMIN_EMAIL = "siklas44@gmail.com";
 
     const PERM_KEYS = ["viewEmployees","showQR","scanQR","addEmployees","editEmployees","deleteEmployees","tickDays"];
     const PERM_DEFAULTS = {
@@ -1863,6 +1884,13 @@
     const userTenantSelect = $("userTenantSelect");
     const rolePillOwner    = $("rolePillOwner");
     const rolePillAdmin    = $("rolePillAdmin");
+    const rolePillPlatform = $("rolePillPlatform");
+    const platformAdminsBox  = $("platformAdminsBox");
+    const platformAdminsList = $("platformAdminsList");
+    const addPlatformAdminBtn = $("addPlatformAdminBtn");
+    const finishTransitionBox  = $("finishTransitionBox");
+    const finishTransitionText = $("finishTransitionText");
+    const finishTransitionBtn  = $("finishTransitionBtn");
     const tenantModal      = $("tenantModal");
     const tenantForm       = $("tenantForm");
     const tenantModalTitle = $("tenantModalTitle");
@@ -2790,6 +2818,7 @@
       const legacy = isLegacyAdmin();
       const isSelf = !!u && auth.currentUser && u.id === auth.currentUser.uid;
       rolePillAdmin.hidden = !legacy;
+      rolePillPlatform.hidden = !legacy || isSelf;
       rolePillOwner.hidden = !(myTenantId() || (legacy && tenants.length > 0));
       const showPick = legacy && tenants.length > 0 && !isSelf;
       userTenantGroup.hidden = !showPick;
@@ -2802,7 +2831,32 @@
       }
     }
 
+    // Platform admins and owners, for the clients screen. The global admin already
+    // has every user; a platform admin may read only owners and platform admins.
+    let peopleUnsubs = [];
+    let ppOwners = [];
+    let ppPlatform = [];
+    function isPlatformUser() { return !!currentUserDoc && currentUserDoc.role === "platform"; }
+    function ownerUsers() {
+      return isLegacyAdmin() ? users.filter((u) => u.tenantId && isFullRole(u.role)) : ppOwners;
+    }
+    function platformUsers() {
+      return isLegacyAdmin() ? users.filter((u) => u.role === "platform") : ppPlatform;
+    }
+    function startPeopleListeners() {
+      if (peopleUnsubs.length) return;
+      const watch = (role, assign) => db.collection("users").where("role", "==", role).onSnapshot(
+        (snap) => { assign(snap.docs.map((d) => ({ id: d.id, ...d.data() }))); renderTenants(); },
+        (err) => console.error("people listener error:", err.code || err.message)
+      );
+      peopleUnsubs = [
+        watch("owner", (v) => { ppOwners = v; }),
+        watch("platform", (v) => { ppPlatform = v; }),
+      ];
+    }
+
     function startTenantsListener() {
+      if (isPlatformUser()) startPeopleListeners();
       if (tenantsUnsub) return;
       tenantsUnsub = db.collection("tenants").onSnapshot(
         (snap) => {
@@ -2824,6 +2878,10 @@
     }
     function stopTenantsListener() {
       if (tenantsUnsub) { tenantsUnsub(); tenantsUnsub = null; }
+      peopleUnsubs.forEach((u) => u());
+      peopleUnsubs = [];
+      ppOwners = [];
+      ppPlatform = [];
       tenants = [];
     }
 
@@ -2838,6 +2896,7 @@
     function renderTenants() {
       if (!tenantsListEl) return;
       const legacy = isLegacyAdmin();
+      const me = auth.currentUser ? auth.currentUser.uid : null;
       legacyToolsBox.hidden = !legacy;
       undoMigrationRow.hidden = !(legacy && stores.some((s) => s.tenantId === FIRST_TENANT_ID));
       const todo = legacy ? migrationTodo() : { stores: [], users: [] };
@@ -2851,6 +2910,29 @@
           `Εσύ μένεις διαχειριστής όλων.`;
       }
       migrateBtn.disabled = migrationBusy;
+
+      // Platform admins: anyone in the list can add or remove others (never themselves)
+      const pAdmins = platformUsers();
+      platformAdminsList.innerHTML = pAdmins.length === 0
+        ? `<p>Κανένας ακόμα.</p>`
+        : pAdmins.map((u) => `
+          <div class="owner-row">
+            <span>${escapeHtml(u.email || u.id)}${u.id === me ? " <small>(εσύ)</small>" : ""}</span>
+            ${u.id === me ? "" : `<button type="button" class="icon-btn danger" data-remove-person="${escapeHtml(u.id)}" aria-label="Αφαίρεση">🗑️</button>`}
+          </div>`).join("");
+
+      // Last step of the switch-over: the global admin becomes owner of «Πελάτης 1»
+      const canFinish = legacy && !needMigration && tenants.some((t) => t.id === FIRST_TENANT_ID);
+      finishTransitionBox.hidden = !canFinish;
+      if (canFinish) {
+        const ready = pAdmins.length > 0;
+        finishTransitionText.innerHTML = ready
+          ? `Τώρα είσαι διαχειριστής όλων. Με αυτό γίνεσαι <strong>Ιδιοκτήτης του «${escapeHtml(tenantName(FIRST_TENANT_ID))}»</strong> ` +
+            `και βλέπεις μόνο τα δικά του. Τη λίστα πελατών τη διαχειρίζονται πλέον οι διαχειριστές από πάνω.`
+          : `Πρόσθεσε πρώτα τουλάχιστον έναν «Διαχειριστή λίστας πελατών» (πιο πάνω). Μετά μπορείς να γίνεις Ιδιοκτήτης του «${escapeHtml(tenantName(FIRST_TENANT_ID))}».`;
+        finishTransitionBtn.disabled = !ready;
+      }
+
       if (tenantsRulesMissing) {
         tenantsListEl.innerHTML = `<div class="empty"><p>Οι νέοι κανόνες ασφαλείας δεν έχουν δημοσιευτεί ακόμα στο Firebase.<br>Μέχρι τότε η λίστα πελατών δεν λειτουργεί. Όλα τα υπόλοιπα δουλεύουν κανονικά.</p></div>`;
         return;
@@ -2859,8 +2941,10 @@
         tenantsListEl.innerHTML = `<div class="empty"><p>Δεν υπάρχουν πελάτες ακόμα.</p></div>`;
         return;
       }
+      const owners = ownerUsers();
       tenantsListEl.innerHTML = tenants.map((t) => {
         const active = t.active !== false;
+        const tOwners = owners.filter((u) => u.tenantId === t.id);
         return `
         <div class="store-card tenant-card" data-id="${escapeHtml(t.id)}">
           <div class="store-card-header">
@@ -2879,6 +2963,14 @@
               <span class="switch-track" aria-hidden="true"></span>
               <span>Ενεργός</span>
             </label>
+          </div>
+          <div class="tenant-owners">
+            <div class="tenant-meta">Ιδιοκτήτες:</div>
+            ${tOwners.length === 0 ? `<div class="owner-row"><span>— κανένας —</span></div>` : tOwners.map((u) => `
+              <div class="owner-row">
+                <span>${escapeHtml(u.email || u.id)}${u.id === me ? " <small>(εσύ)</small>" : ""}</span>
+                ${u.id === me ? "" : `<button type="button" class="icon-btn danger" data-remove-person="${escapeHtml(u.id)}" aria-label="Αφαίρεση ιδιοκτήτη">🗑️</button>`}
+              </div>`).join("")}
           </div>
           <div class="tenant-actions">
             <button type="button" class="btn btn-secondary" data-add-owner="${escapeHtml(t.id)}">+ Ιδιοκτήτης</button>
@@ -2919,19 +3011,23 @@
       setAlarmMsg(tenantInfoEl, "");
       tenantSaveBtn.hidden = false;
       const t = tenants.find((x) => x.id === tenantId);
-      tenantNameGroup.hidden = (mode === "owner");
+      tenantNameGroup.hidden = (mode === "owner" || mode === "platform");
       const ownerFields = (mode !== "edit");
       tenantOwnerEmail.closest(".form-group").hidden = !ownerFields;
       tenantOwnerPwdGroup.hidden = !ownerFields;
       tenantOwnerPwd.value = ownerFields ? generatePassword() : "";
-      tenantOwnerEmailLabel.textContent = mode === "owner" ? "Email ιδιοκτήτη *" : "Email ιδιοκτήτη (προαιρετικό)";
+      tenantOwnerEmailLabel.textContent =
+        mode === "owner" ? "Email ιδιοκτήτη *"
+        : mode === "platform" ? "Email διαχειριστή *"
+        : "Email ιδιοκτήτη (προαιρετικό)";
       tenantModalTitle.textContent =
         mode === "new" ? "Νέος Πελάτης"
         : mode === "edit" ? "Αλλαγή ονόματος πελάτη"
+        : mode === "platform" ? "Νέος διαχειριστής λίστας πελατών"
         : `Νέος ιδιοκτήτης — ${t ? (t.name || t.id) : ""}`;
       if (mode === "edit" && t) tenantNameInput.value = t.name || "";
       tenantModal.classList.add("open");
-      setTimeout(() => (mode === "owner" ? tenantOwnerEmail : tenantNameInput).focus(), 100);
+      setTimeout(() => ((mode === "owner" || mode === "platform") ? tenantOwnerEmail : tenantNameInput).focus(), 100);
     }
     function closeTenantModal() {
       tenantModal.classList.remove("open");
@@ -2940,7 +3036,8 @@
       setAlarmMsg(tenantInfoEl, "");
     }
 
-    // Creates the login + the owner's user doc. Returns true on success.
+    // Creates the login + the user doc of an owner (tenantId given) or of a
+    // platform admin (tenantId null). Returns true on success.
     async function createTenantOwner(tenantId, email, password) {
       let cred;
       try {
@@ -2948,7 +3045,9 @@
       } catch (err) {
         console.error("owner auth create failed:", err.code || err.message);
         const map = {
-          "auth/email-already-in-use": "Υπάρχει ήδη λογαριασμός με αυτό το email. Κάθε email ανήκει σε έναν μόνο πελάτη — χρησιμοποίησε άλλο.",
+          "auth/email-already-in-use": tenantId
+            ? "Υπάρχει ήδη λογαριασμός με αυτό το email. Κάθε email ανήκει σε έναν μόνο πελάτη — χρησιμοποίησε άλλο."
+            : "Υπάρχει ήδη λογαριασμός με αυτό το email. Ο διαχειριστής όλων μπορεί να του δώσει τον ρόλο «Λίστα πελατών» από «👥 Χρήστες».",
           "auth/invalid-email": "Μη έγκυρο email.",
           "auth/weak-password": "Ο κωδικός πρέπει να έχει τουλάχιστον 6 χαρακτήρες.",
         };
@@ -2956,13 +3055,20 @@
         return false;
       }
       try {
-        await db.collection("users").doc(cred.user.uid).set({
+        await db.collection("users").doc(cred.user.uid).set(tenantId ? {
           tenantId,
           email,
           role: "owner",
           name: null,
           storeIds: [],
           permissions: { ...PERM_DEFAULTS.owner },
+          createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+          createdBy: auth.currentUser ? auth.currentUser.uid : null,
+        } : {
+          email,
+          role: "platform",
+          name: null,
+          storeIds: [],
           createdAt: firebase.firestore.FieldValue.serverTimestamp(),
           createdBy: auth.currentUser ? auth.currentUser.uid : null,
         });
@@ -2982,8 +3088,8 @@
       const email = tenantOwnerEmail.value.trim();
       const pwd = tenantOwnerPwd.value;
       const mode = tenantModalMode;
-      if (mode !== "owner" && !name) { setAlarmMsg(tenantErrorEl, "Γράψε το όνομα του πελάτη."); return; }
-      if (mode === "owner" && !email) { setAlarmMsg(tenantErrorEl, "Γράψε το email του ιδιοκτήτη."); return; }
+      if ((mode === "new" || mode === "edit") && !name) { setAlarmMsg(tenantErrorEl, "Γράψε το όνομα του πελάτη."); return; }
+      if ((mode === "owner" || mode === "platform") && !email) { setAlarmMsg(tenantErrorEl, "Γράψε το email."); return; }
       if (email && pwd.length < 6) { setAlarmMsg(tenantErrorEl, "Ο κωδικός πρέπει να έχει τουλάχιστον 6 χαρακτήρες."); return; }
       try {
         if (mode === "edit") {
@@ -3015,11 +3121,11 @@
           tenantModalMode = "owner";
           tenantNameGroup.hidden = true;
         }
-        const ok = await createTenantOwner(tid, email, pwd);
+        const ok = await createTenantOwner(mode === "platform" ? null : tid, email, pwd);
         if (!ok) return;
         tenantSaveBtn.hidden = true;
         tenantInfoEl.innerHTML =
-          `✅ Έτοιμο. Δώσε στον ιδιοκτήτη:<br>Email: <strong>${escapeHtml(email)}</strong><br>` +
+          `✅ Έτοιμο. Δώσε στον ${mode === "platform" ? "διαχειριστή" : "ιδιοκτήτη"}:<br>Email: <strong>${escapeHtml(email)}</strong><br>` +
           `Κωδικός: <strong>${escapeHtml(pwd)}</strong><br>Ο κωδικός δεν εμφανίζεται ξανά.`;
         tenantInfoEl.classList.add("show");
       } catch (err) {
@@ -3027,6 +3133,62 @@
         setAlarmMsg(tenantErrorEl, err.code === "permission-denied"
           ? "Η βάση αρνήθηκε. Πρώτα πρέπει να δημοσιευτούν οι νέοι κανόνες ασφαλείας."
           : "Σφάλμα: " + (err.code || err.message));
+      }
+    }
+
+    // Remove an owner or a platform admin: takes away their access (their login
+    // stays in Firebase Authentication, as for any removed user).
+    async function removePerson(uid) {
+      const u = [...ownerUsers(), ...platformUsers()].find((x) => x.id === uid);
+      if (!u || (auth.currentUser && uid === auth.currentUser.uid)) return;
+      const what = u.role === "platform"
+        ? "διαχειριστή λίστας πελατών"
+        : `ιδιοκτήτη του «${tenantName(u.tenantId)}»`;
+      const lastOwner = u.role !== "platform" && ownerUsers().filter((x) => x.tenantId === u.tenantId).length === 1;
+      const typed = prompt(
+        `Αφαίρεση του ${u.email || uid} ως ${what}.
+` +
+        (lastOwner ? `⚠️ Είναι ο μόνος ιδιοκτήτης αυτού του πελάτη.
+` : "") +
+        `Δεν θα μπορεί να μπει στην εφαρμογή.
+
+Γράψε ΔΙΑΓΡΑΦΗ για επιβεβαίωση:`
+      );
+      if ((typed || "").trim().toUpperCase() !== "ΔΙΑΓΡΑΦΗ") { showToast("Ακυρώθηκε"); return; }
+      try {
+        await db.collection("users").doc(uid).delete();
+        showToast("Αφαιρέθηκε");
+      } catch (err) {
+        console.error("removePerson failed:", err.code || err.message);
+        showToast("Σφάλμα: " + (err.code || err.message));
+      }
+    }
+
+    // The global admin hands the client list to the platform admins and keeps
+    // only «Πελάτης 1» (as its owner). After this nobody sees everything.
+    async function finishTransition() {
+      if (!isLegacyAdmin() || platformUsers().length === 0) return;
+      const tn = tenantName(FIRST_TENANT_ID);
+      if (!confirm(
+        `Γίνεσαι Ιδιοκτήτης του «${tn}».
+
+` +
+        `Θα βλέπεις μόνο τα καταστήματα, τους χρήστες και τους εργαζόμενους του «${tn}». ` +
+        `Τη λίστα πελατών θα τη βλέπουν μόνο οι διαχειριστές της.
+
+Συνέχεια;`
+      )) return;
+      try {
+        await db.collection("users").doc(auth.currentUser.uid).update({
+          role: "owner",
+          tenantId: FIRST_TENANT_ID,
+          storeIds: [],
+          permissions: { ...PERM_DEFAULTS.owner },
+        });
+        location.reload();
+      } catch (err) {
+        console.error("finishTransition failed:", err.code || err.message);
+        showToast("Σφάλμα: " + (err.code || err.message));
       }
     }
 
@@ -3113,10 +3275,15 @@
             : "⚠️ Η μεταφορά δεν έγινε: " + escapeHtml(err.code || err.message) + ". Δεν άλλαξε τίποτα.");
           return;
         }
+        // Other admins become owners of «Πελάτης 1»; everyone else just gets the tag
         await commitInChunks([
           ...storesTodo.map((s) => db.collection("stores").doc(s.id)),
-          ...usersTodo.map((u) => db.collection("users").doc(u.id)),
+          ...usersTodo.filter((u) => u.data.role !== "admin").map((u) => db.collection("users").doc(u.id)),
         ], { tenantId: FIRST_TENANT_ID });
+        await commitInChunks(
+          usersTodo.filter((u) => u.data.role === "admin").map((u) => db.collection("users").doc(u.id)),
+          { tenantId: FIRST_TENANT_ID, role: "owner" }
+        );
         // Check by reading everything again
         const after = await buildBackup();
         const okStores = after.stores.filter((s) => storesTodo.some((x) => x.id === s.id) && s.data.tenantId === FIRST_TENANT_ID).length;
@@ -3161,6 +3328,12 @@
 
     // ── Events: tenants ──────────────────────────────────────────────
     addTenantBtn.addEventListener("click", () => openTenantModal("new"));
+    addPlatformAdminBtn.addEventListener("click", () => openTenantModal("platform"));
+    finishTransitionBtn.addEventListener("click", finishTransition);
+    platformAdminsList.addEventListener("click", (e) => {
+      const rm = e.target.closest("[data-remove-person]");
+      if (rm) removePerson(rm.dataset.removePerson);
+    });
     tenantCancelBtn.addEventListener("click", closeTenantModal);
     tenantGenPwdBtn.addEventListener("click", () => { tenantOwnerPwd.value = generatePassword(); });
     tenantCopyPwdBtn.addEventListener("click", () => copyToClipboard(tenantOwnerPwd.value, tenantCopyPwdBtn));
@@ -3174,6 +3347,8 @@
       if (ed) { openTenantModal("edit", ed.dataset.editTenant); return; }
       const ow = e.target.closest("[data-add-owner]");
       if (ow) { openTenantModal("owner", ow.dataset.addOwner); return; }
+      const rm = e.target.closest("[data-remove-person]");
+      if (rm) { removePerson(rm.dataset.removePerson); return; }
     });
     tenantsListEl.addEventListener("change", (e) => {
       const cb = e.target.closest("[data-tenant-active]");
@@ -3549,7 +3724,8 @@
       const pickTenant = !tenantId && isLegacyAdmin() && !userTenantGroup.hidden;
       if (pickTenant) {
         tenantId = userTenantSelect.value || null;
-        if (!tenantId && role !== "admin") { showUserError("Διάλεξε πελάτη"); return; }
+        if (role === "platform") tenantId = null;   // platform admins belong to no client
+        if (!tenantId && role !== "admin" && role !== "platform") { showUserError("Διάλεξε πελάτη"); return; }
         if (tenantId && role === "admin") role = "owner";
       }
 
@@ -3558,7 +3734,7 @@
           const upd = {
             name: name || null,
             role,
-            storeIds: isFullRole(role) ? [] : storeIds,
+            storeIds: (isFullRole(role) || role === "platform") ? [] : storeIds,
             permissions,
           };
           if (pickTenant) upd.tenantId = tenantId || firebase.firestore.FieldValue.delete();
@@ -3615,7 +3791,7 @@
           email,
           role,
           name: name || null,
-          storeIds: isFullRole(role) ? [] : storeIds,
+          storeIds: (isFullRole(role) || role === "platform") ? [] : storeIds,
           permissions,
           createdAt: firebase.firestore.FieldValue.serverTimestamp(),
           createdBy: auth.currentUser ? auth.currentUser.uid : null,
@@ -5076,28 +5252,11 @@
       }
 
       if (!userDoc.exists) {
-        const isBootstrap = (user.email || "").toLowerCase() === BOOTSTRAP_ADMIN_EMAIL;
-        if (isBootstrap) {
-          try {
-            await userRef.set({
-              email: user.email,
-              role: "admin",
-              createdAt: firebase.firestore.FieldValue.serverTimestamp(),
-            });
-          } catch (err) {
-            console.error("bootstrap admin set failed:", err);
-            showOnly(loginView);
-            showAuthError("Σφάλμα δημιουργίας admin: " + (err.code || err.message));
-            return;
-          }
-          userDoc = await userRef.get();
-        } else {
-          // No user doc and not bootstrap admin → not authorized. Sign out cleanly.
-          await auth.signOut();
-          showOnly(loginView);
-          showAuthError("Ο λογαριασμός δεν είναι ενεργός. Επικοινώνησε με τον διαχειριστή.");
-          return;
-        }
+        // Nobody becomes admin automatically: roles are given from inside the app.
+        await auth.signOut();
+        showOnly(loginView);
+        showAuthError("Ο λογαριασμός δεν είναι ενεργός. Επικοινώνησε με τον διαχειριστή.");
+        return;
       }
 
       const data = userDoc.data() || {};
