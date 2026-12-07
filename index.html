@@ -522,6 +522,42 @@
       border-bottom-color: var(--primary);
     }
 
+    /* ── Tenants (client list) ───────────────────────────── */
+    .tenant-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      margin: 0 0 14px;
+    }
+    .tenant-box h3 { margin: 0 0 8px; font-size: 1.05rem; }
+    .tenant-box p { margin: 0 0 12px; color: var(--muted); }
+    .tenant-card { cursor: default; }
+    .tenant-card .form-group { margin: 10px 0 0; }
+    .tenant-card .tenant-meta { color: var(--muted); font-size: 0.9rem; }
+    .tenant-card .tenant-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+    .tenant-card .tenant-actions .btn { min-height: 44px; }
+    .tenant-owners { margin-top: 10px; }
+    .owner-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-height: 44px;
+      word-break: break-all;
+    }
+    .owner-row .icon-btn { min-width: 44px; min-height: 44px; }
+    .switch-row.switch-green input:checked + .switch-track { background: #16a34a; }
+    .tenant-tag {
+      display: inline-block;
+      font-size: 0.8rem;
+      padding: 2px 8px;
+      border-radius: 10px;
+      background: #eef2ff;
+      color: #3730a3;
+      margin-top: 4px;
+    }
+
     /* ── Store card ───────────────────────────────────────── */
     .store-card {
       background: var(--surface);
@@ -1217,6 +1253,7 @@
     </header>
 
     <nav class="tabs">
+      <button class="tab-btn" data-tab="tenants" id="tenantsTabBtn" hidden>🏢 Πελάτες</button>
       <button class="tab-btn active" data-tab="stores">🏪 Καταστήματα</button>
       <button class="tab-btn" data-tab="employees">👷 Εργαζόμενοι</button>
       <button class="tab-btn" data-tab="all" id="allTabBtn" hidden>📋 Όλοι</button>
@@ -1225,6 +1262,38 @@
     </nav>
 
     <main>
+      <!-- Tenants tab (platform admin + legacy global admin): the client list -->
+      <section id="tenantsTab" hidden>
+        <div class="auth-info" id="tenantsNotice"></div>
+        <div id="migrationBox" class="tenant-box" hidden>
+          <h3>Μεταφορά στους «πελάτες»</h3>
+          <p id="migrationText"></p>
+          <button type="button" class="btn btn-primary btn-tall" id="migrateBtn">Μεταφορά στον «Πελάτη 1»</button>
+        </div>
+        <button class="add-btn" id="addTenantBtn">+ Νέος Πελάτης</button>
+        <div class="list" id="tenantsList"></div>
+        <div id="platformAdminsBox" class="tenant-box">
+          <h3>Διαχειριστές λίστας πελατών</h3>
+          <p>Βλέπουν μόνο τη λίστα πελατών και τους ιδιοκτήτες τους. Δεν βλέπουν καταστήματα, χρήστες ή εργαζόμενους.</p>
+          <div id="platformAdminsList"></div>
+          <button type="button" class="btn btn-secondary btn-tall" id="addPlatformAdminBtn">+ Διαχειριστής</button>
+        </div>
+        <div id="finishTransitionBox" class="tenant-box" hidden>
+          <h3>Τέλος μετάβασης</h3>
+          <p id="finishTransitionText"></p>
+          <button type="button" class="btn btn-secondary btn-tall" id="finishTransitionBtn">Γίνομαι Ιδιοκτήτης του «Πελάτη 1»</button>
+        </div>
+        <div id="legacyToolsBox" class="tenant-box" hidden>
+          <h3>Ασφάλεια δεδομένων</h3>
+          <p>Κατεβάζει ένα αρχείο με όλα τα καταστήματα, τους εργαζόμενους και τους χρήστες. Δεν αλλάζει τίποτα.</p>
+          <button type="button" class="btn btn-secondary btn-tall" id="backupBtn">⬇️ Αντίγραφο ασφαλείας</button>
+          <div id="undoMigrationRow" hidden style="margin-top:16px;">
+            <p>Αφαιρεί την ετικέτα «Πελάτης 1» από καταστήματα και χρήστες (επιστροφή όπως πριν τη μεταφορά). Δεν σβήνει δεδομένα.</p>
+            <button type="button" class="btn btn-secondary btn-tall" id="undoMigrationBtn">↩️ Αναίρεση μεταφοράς</button>
+          </div>
+        </div>
+      </section>
+
       <!-- Stores tab -->
       <section id="storesTab">
         <button class="add-btn" id="addStoreBtn">+ Νέο Κατάστημα</button>
@@ -1307,6 +1376,10 @@
         <div class="form-group">
           <label for="storeName">Όνομα καταστήματος *</label>
           <input type="text" id="storeName" required maxlength="100" autocomplete="off" />
+        </div>
+        <div class="form-group" id="storeTenantGroup" hidden>
+          <label for="storeTenantSelect">Πελάτης *</label>
+          <select id="storeTenantSelect" class="store-selector"></select>
         </div>
         <div class="form-group">
           <label for="storeAddress">Διεύθυνση (προαιρετική)</label>
@@ -1423,6 +1496,39 @@
     </div>
   </div>
 
+  <!-- Tenant modal: new client and/or its first owner -->
+  <div class="modal" id="tenantModal">
+    <div class="modal-content">
+      <h2 id="tenantModalTitle">Νέος Πελάτης</h2>
+      <form id="tenantForm">
+        <div class="form-group" id="tenantNameGroup">
+          <label for="tenantNameInput">Όνομα πελάτη (επιχείρησης) *</label>
+          <input type="text" id="tenantNameInput" maxlength="100" autocomplete="off" />
+        </div>
+        <div class="form-group">
+          <label for="tenantOwnerEmail" id="tenantOwnerEmailLabel">Email ιδιοκτήτη (προαιρετικό)</label>
+          <input type="email" id="tenantOwnerEmail" autocomplete="off" />
+          <div class="hint" style="margin-top:6px;">Ο ιδιοκτήτης διαχειρίζεται μόνος του καταστήματα, χρήστες και εργαζόμενους του πελάτη.</div>
+        </div>
+        <div class="form-group" id="tenantOwnerPwdGroup">
+          <label for="tenantOwnerPwd">Αρχικός κωδικός ιδιοκτήτη</label>
+          <input type="text" id="tenantOwnerPwd" class="pwd-field" minlength="6" autocomplete="new-password" />
+          <div class="pwd-actions">
+            <button type="button" class="gen-pwd-btn" id="tenantGenPwdBtn">🎲 Νέος κωδικός</button>
+            <button type="button" class="gen-pwd-btn" id="tenantCopyPwdBtn">📋 Αντιγραφή</button>
+          </div>
+          <div class="hint" style="margin-top:6px;">⚠️ Κράτα τον κωδικό — <strong>δεν εμφανίζεται ξανά</strong>.</div>
+        </div>
+        <div class="auth-info" id="tenantInfo" style="margin-top:8px;"></div>
+        <div class="auth-error" id="tenantError" style="margin-top:8px;"></div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" id="tenantCancelBtn">Κλείσιμο</button>
+          <button type="submit" class="btn btn-primary" id="tenantSaveBtn">Αποθήκευση</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- User modal (add/edit) -->
   <div class="modal" id="userModal">
     <div class="modal-content">
@@ -1461,8 +1567,14 @@
           <div class="radio-group" id="roleGroup">
             <label class="radio-pill" data-role="cashier"><input type="radio" name="role" value="cashier"> 💰 Ταμίας</label>
             <label class="radio-pill" data-role="manager"><input type="radio" name="role" value="manager"> 🧑‍💼 Υπεύθυνος</label>
-            <label class="radio-pill" data-role="admin"><input type="radio" name="role" value="admin"> 👑 Admin</label>
+            <label class="radio-pill" data-role="owner" id="rolePillOwner" hidden><input type="radio" name="role" value="owner"> 👑 Ιδιοκτήτης</label>
+            <label class="radio-pill" data-role="platform" id="rolePillPlatform" hidden><input type="radio" name="role" value="platform"> 🏢 Λίστα πελατών</label>
+            <label class="radio-pill" data-role="admin" id="rolePillAdmin"><input type="radio" name="role" value="admin"> 👑 Admin</label>
           </div>
+        </div>
+        <div class="form-group" id="userTenantGroup" hidden>
+          <label for="userTenantSelect">Πελάτης *</label>
+          <select id="userTenantSelect" class="store-selector"></select>
         </div>
         <div class="form-group" id="storesGroup">
           <label>Καταστήματα</label>
@@ -1619,13 +1731,13 @@
     const secondaryAuth = secondaryApp.auth();
     secondaryAuth.setPersistence(firebase.auth.Auth.Persistence.NONE);
 
-    const BOOTSTRAP_ADMIN_EMAIL = "siklas44@gmail.com";
 
     const PERM_KEYS = ["viewEmployees","showQR","scanQR","addEmployees","editEmployees","deleteEmployees","tickDays"];
     const PERM_DEFAULTS = {
       cashier: { viewEmployees:true,  showQR:true,  scanQR:false, addEmployees:false, editEmployees:false, deleteEmployees:false, tickDays:true },
       manager: { viewEmployees:true,  showQR:true,  scanQR:true,  addEmployees:true,  editEmployees:true,  deleteEmployees:true,  tickDays:true },
       admin:   { viewEmployees:true,  showQR:true,  scanQR:true,  addEmployees:true,  editEmployees:true,  deleteEmployees:true,  tickDays:true },
+      owner:   { viewEmployees:true,  showQR:true,  scanQR:true,  addEmployees:true,  editEmployees:true,  deleteEmployees:true,  tickDays:true },
     };
 
     // ── DOM refs ─────────────────────────────────────────────────────
@@ -1753,6 +1865,47 @@
     const userNameInput = $("userNameInput");
     const roleGroup     = $("roleGroup");
     const userStoresGroup = $("userStoresGroup");
+    // Tenants (clients)
+    const tenantsTabBtn    = $("tenantsTabBtn");
+    const tenantsTab       = $("tenantsTab");
+    const tenantsListEl    = $("tenantsList");
+    const tenantsNoticeEl  = $("tenantsNotice");
+    const migrationBox     = $("migrationBox");
+    const migrationText    = $("migrationText");
+    const migrateBtn       = $("migrateBtn");
+    const addTenantBtn     = $("addTenantBtn");
+    const legacyToolsBox   = $("legacyToolsBox");
+    const backupBtn        = $("backupBtn");
+    const undoMigrationRow = $("undoMigrationRow");
+    const undoMigrationBtn = $("undoMigrationBtn");
+    const storeTenantGroup = $("storeTenantGroup");
+    const storeTenantSelect = $("storeTenantSelect");
+    const userTenantGroup  = $("userTenantGroup");
+    const userTenantSelect = $("userTenantSelect");
+    const rolePillOwner    = $("rolePillOwner");
+    const rolePillAdmin    = $("rolePillAdmin");
+    const rolePillPlatform = $("rolePillPlatform");
+    const platformAdminsBox  = $("platformAdminsBox");
+    const platformAdminsList = $("platformAdminsList");
+    const addPlatformAdminBtn = $("addPlatformAdminBtn");
+    const finishTransitionBox  = $("finishTransitionBox");
+    const finishTransitionText = $("finishTransitionText");
+    const finishTransitionBtn  = $("finishTransitionBtn");
+    const tenantModal      = $("tenantModal");
+    const tenantForm       = $("tenantForm");
+    const tenantModalTitle = $("tenantModalTitle");
+    const tenantNameGroup  = $("tenantNameGroup");
+    const tenantNameInput  = $("tenantNameInput");
+    const tenantOwnerEmail = $("tenantOwnerEmail");
+    const tenantOwnerEmailLabel = $("tenantOwnerEmailLabel");
+    const tenantOwnerPwd   = $("tenantOwnerPwd");
+    const tenantOwnerPwdGroup = $("tenantOwnerPwdGroup");
+    const tenantGenPwdBtn  = $("tenantGenPwdBtn");
+    const tenantCopyPwdBtn = $("tenantCopyPwdBtn");
+    const tenantInfoEl     = $("tenantInfo");
+    const tenantErrorEl    = $("tenantError");
+    const tenantCancelBtn  = $("tenantCancelBtn");
+    const tenantSaveBtn    = $("tenantSaveBtn");
     const userCancelBtn = $("userCancelBtn");
     const userSaveBtn   = $("userSaveBtn");
     const genPwdBtn     = $("genPwdBtn");
@@ -1903,6 +2056,7 @@
             <div class="store-info">
               <div class="store-name">${escapeHtml(s.name || "")}</div>
               ${s.address ? `<div class="store-address">${escapeHtml(s.address)}</div>` : ""}
+              ${isLegacyAdmin() && s.tenantId ? `<span class="tenant-tag">${escapeHtml(tenantName(s.tenantId))}</span>` : ""}
             </div>
             <div class="store-actions">
               <button class="icon-btn" data-edit-store="${s.id}" aria-label="Επεξεργασία">✏️</button>
@@ -2062,11 +2216,18 @@
     function startStoresListener() {
       if (storesUnsub) return;
       let firstSnap = true;
-      storesUnsub = db.collection("stores")
-        .orderBy("createdAt", "desc")
+      // Owners see only their client's stores. No orderBy on that query: tenantId +
+      // createdAt would need a composite index set up by hand in the Firebase Console.
+      const tid = myTenantId();
+      const storesQuery = tid
+        ? db.collection("stores").where("tenantId", "==", tid)
+        : db.collection("stores").orderBy("createdAt", "desc");
+      storesUnsub = storesQuery
         .onSnapshot(
           (snap) => {
             stores = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+            if (tid) stores.sort((a, b) => createdMs(b) - createdMs(a));
+            if (isLegacyAdmin()) renderTenants();
             renderStores();
             renderStoreSelector();
             // Auto-select on first load if there's exactly one store
@@ -2077,7 +2238,7 @@
             // A store setting (e.g. showSchedule) may have changed: redraw the list
             renderEmployees();
             // Refresh all-employees listener whenever stores change (admin)
-            const role = (currentUserDoc && currentUserDoc.role) || null;
+            const role = uiRole();
             if (role === "admin") startAllEmployeesListener();
           },
           (err) => {
@@ -2129,7 +2290,7 @@
       scanBtn.disabled = noStore;
       scanBtn.style.display = noStore ? "none" : "";
       // Archive toggle: visible when store selected AND user can delete employees
-      const role = (currentUserDoc && currentUserDoc.role) || null;
+      const role = uiRole();
       const perms = (currentUserDoc && currentUserDoc.permissions) || {};
       const canDel = role === "admin" || !!perms.deleteEmployees;
       archiveToggleBtn.hidden = noStore || !canDel;
@@ -2162,6 +2323,7 @@
       if (employeesUnsub) { employeesUnsub(); employeesUnsub = null; }
       stopUsersListener();
       stopAllEmployeesListener();
+      stopTenantsListener();
       stores = [];
       employees = [];
       currentStoreId = null;
@@ -2171,15 +2333,23 @@
     async function saveStore(name, address, showSchedule, ntfyTopic) {
       try {
         if (editingStoreId) {
-          await db.collection("stores").doc(editingStoreId).update({
+          const upd = {
             name: name.trim(),
             address: address.trim() || null,
             showSchedule: showSchedule === true,
             ntfyTopic: ntfyTopic || null,
-          });
+          };
+          // Only the global admin can move a store between clients
+          if (isLegacyAdmin() && !storeTenantGroup.hidden) {
+            upd.tenantId = storeTenantSelect.value || firebase.firestore.FieldValue.delete();
+          }
+          await db.collection("stores").doc(editingStoreId).update(upd);
           showToast("Το κατάστημα ενημερώθηκε");
         } else {
+          const newTenant = myTenantId()
+            || (isLegacyAdmin() && !storeTenantGroup.hidden ? (storeTenantSelect.value || null) : null);
           await db.collection("stores").add({
+            ...(newTenant ? { tenantId: newTenant } : {}),
             name: name.trim(),
             address: address.trim() || null,
             showSchedule: showSchedule === true,
@@ -2607,17 +2777,601 @@
       });
     }
 
+    // ── Clients (tenants) ────────────────────────────────────────────
+    // A client owns stores and users via a `tenantId` field. Employees stay
+    // where they are (under their store). The rules enforce the separation.
+    const FIRST_TENANT_ID = "client-1";
+    let tenants = [];
+    let tenantsUnsub = null;
+    let tenantsRulesMissing = false;   // old rules → /tenants unreadable
+    let tenantModalMode = "new";       // "new" | "edit" | "owner"
+    let editingTenantId = null;
+    let migrationBusy = false;
+
+    function myTenantId() { return (currentUserDoc && currentUserDoc.tenantId) || null; }
+    function isFullRole(r) { return r === "admin" || r === "owner"; }
+    // The screens treat an owner exactly like the old admin; the tenant filter
+    // on the queries (and the rules) limit what they can reach.
+    function uiRole() {
+      const r = (currentUserDoc && currentUserDoc.role) || null;
+      return r === "owner" ? "admin" : r;
+    }
+    // Admin from before clients existed (no tenantId): sees everything.
+    function isLegacyAdmin() {
+      return !!currentUserDoc && currentUserDoc.role === "admin" && !myTenantId();
+    }
+    function tenantName(id) {
+      const t = tenants.find((x) => x.id === id);
+      return t ? (t.name || id) : id;
+    }
+    function defaultTenantId() {
+      if (tenants.some((t) => t.id === FIRST_TENANT_ID)) return FIRST_TENANT_ID;
+      return tenants.length ? tenants[0].id : "";
+    }
+    function createdMs(x) {
+      // A just-written serverTimestamp is still null locally → treat as newest
+      return (x.createdAt && x.createdAt.toMillis) ? x.createdAt.toMillis() : Number.MAX_SAFE_INTEGER;
+    }
+
+    // User modal: which roles and which client can be picked
+    function configureUserRoleAndTenant(u) {
+      const legacy = isLegacyAdmin();
+      const isSelf = !!u && auth.currentUser && u.id === auth.currentUser.uid;
+      rolePillAdmin.hidden = !legacy;
+      rolePillPlatform.hidden = !legacy || isSelf;
+      rolePillOwner.hidden = !(myTenantId() || (legacy && tenants.length > 0));
+      const showPick = legacy && tenants.length > 0 && !isSelf;
+      userTenantGroup.hidden = !showPick;
+      if (showPick) {
+        const cur = u ? (u.tenantId || "") : defaultTenantId();
+        userTenantSelect.innerHTML =
+          `<option value="">— Κανένας (μόνο για Admin όλων) —</option>` +
+          tenants.map((t) => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.name || t.id)}</option>`).join("");
+        userTenantSelect.value = cur;
+      }
+    }
+
+    // Platform admins and owners, for the clients screen. The global admin already
+    // has every user; a platform admin may read only owners and platform admins.
+    let peopleUnsubs = [];
+    let ppOwners = [];
+    let ppPlatform = [];
+    function isPlatformUser() { return !!currentUserDoc && currentUserDoc.role === "platform"; }
+    function ownerUsers() {
+      return isLegacyAdmin() ? users.filter((u) => u.tenantId && isFullRole(u.role)) : ppOwners;
+    }
+    function platformUsers() {
+      return isLegacyAdmin() ? users.filter((u) => u.role === "platform") : ppPlatform;
+    }
+    function startPeopleListeners() {
+      if (peopleUnsubs.length) return;
+      const watch = (role, assign) => db.collection("users").where("role", "==", role).onSnapshot(
+        (snap) => { assign(snap.docs.map((d) => ({ id: d.id, ...d.data() }))); renderTenants(); },
+        (err) => console.error("people listener error:", err.code || err.message)
+      );
+      peopleUnsubs = [
+        watch("owner", (v) => { ppOwners = v; }),
+        watch("platform", (v) => { ppPlatform = v; }),
+      ];
+    }
+
+    function startTenantsListener() {
+      if (isPlatformUser()) startPeopleListeners();
+      if (tenantsUnsub) return;
+      tenantsUnsub = db.collection("tenants").onSnapshot(
+        (snap) => {
+          tenantsRulesMissing = false;
+          tenants = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+            .sort((a, b) => (a.name || "").localeCompare(b.name || "", "el"));
+          renderTenants();
+          renderStores();
+          if (users.length) renderUsers();
+        },
+        (err) => {
+          console.error("tenants listener error:", err.code || err.message);
+          tenantsRulesMissing = err.code === "permission-denied";
+          tenants = [];
+          tenantsUnsub = null;
+          renderTenants();
+        }
+      );
+    }
+    function stopTenantsListener() {
+      if (tenantsUnsub) { tenantsUnsub(); tenantsUnsub = null; }
+      peopleUnsubs.forEach((u) => u());
+      peopleUnsubs = [];
+      ppOwners = [];
+      ppPlatform = [];
+      tenants = [];
+    }
+
+    function migrationTodo() {
+      const me = auth.currentUser ? auth.currentUser.uid : null;
+      return {
+        stores: stores.filter((s) => !s.tenantId),
+        users: users.filter((u) => !u.tenantId && u.id !== me && u.role !== "platform"),
+      };
+    }
+
+    function renderTenants() {
+      if (!tenantsListEl) return;
+      const legacy = isLegacyAdmin();
+      const me = auth.currentUser ? auth.currentUser.uid : null;
+      legacyToolsBox.hidden = !legacy;
+      undoMigrationRow.hidden = !(legacy && stores.some((s) => s.tenantId === FIRST_TENANT_ID));
+      const todo = legacy ? migrationTodo() : { stores: [], users: [] };
+      const needMigration = legacy && (todo.stores.length > 0 || todo.users.length > 0);
+      migrationBox.hidden = !needMigration;
+      if (needMigration) {
+        migrationText.innerHTML =
+          `Υπάρχουν <strong>${todo.stores.length}</strong> καταστήματα και <strong>${todo.users.length}</strong> ` +
+          `χρήστες χωρίς πελάτη. Η μεταφορά τούς βάζει όλους στον «Πελάτη 1». ` +
+          `Πρώτα κατεβαίνει αυτόματα αντίγραφο ασφαλείας. Οι εργαζόμενοι δεν αγγίζονται. ` +
+          `Εσύ μένεις διαχειριστής όλων.`;
+      }
+      migrateBtn.disabled = migrationBusy;
+
+      // Platform admins: anyone in the list can add or remove others (never themselves)
+      const pAdmins = platformUsers();
+      platformAdminsList.innerHTML = pAdmins.length === 0
+        ? `<p>Κανένας ακόμα.</p>`
+        : pAdmins.map((u) => `
+          <div class="owner-row">
+            <span>${escapeHtml(u.email || u.id)}${u.id === me ? " <small>(εσύ)</small>" : ""}</span>
+            ${u.id === me ? "" : `<button type="button" class="icon-btn danger" data-remove-person="${escapeHtml(u.id)}" aria-label="Αφαίρεση">🗑️</button>`}
+          </div>`).join("");
+
+      // Last step of the switch-over: the global admin becomes owner of «Πελάτης 1»
+      const canFinish = legacy && !needMigration && tenants.some((t) => t.id === FIRST_TENANT_ID);
+      finishTransitionBox.hidden = !canFinish;
+      if (canFinish) {
+        const ready = pAdmins.length > 0;
+        finishTransitionText.innerHTML = ready
+          ? `Τώρα είσαι διαχειριστής όλων. Με αυτό γίνεσαι <strong>Ιδιοκτήτης του «${escapeHtml(tenantName(FIRST_TENANT_ID))}»</strong> ` +
+            `και βλέπεις μόνο τα δικά του. Τη λίστα πελατών τη διαχειρίζονται πλέον οι διαχειριστές από πάνω.`
+          : `Πρόσθεσε πρώτα τουλάχιστον έναν «Διαχειριστή λίστας πελατών» (πιο πάνω). Μετά μπορείς να γίνεις Ιδιοκτήτης του «${escapeHtml(tenantName(FIRST_TENANT_ID))}».`;
+        finishTransitionBtn.disabled = !ready;
+      }
+
+      if (tenantsRulesMissing) {
+        tenantsListEl.innerHTML = `<div class="empty"><p>Οι νέοι κανόνες ασφαλείας δεν έχουν δημοσιευτεί ακόμα στο Firebase.<br>Μέχρι τότε η λίστα πελατών δεν λειτουργεί. Όλα τα υπόλοιπα δουλεύουν κανονικά.</p></div>`;
+        return;
+      }
+      if (tenants.length === 0) {
+        tenantsListEl.innerHTML = `<div class="empty"><p>Δεν υπάρχουν πελάτες ακόμα.</p></div>`;
+        return;
+      }
+      const owners = ownerUsers();
+      tenantsListEl.innerHTML = tenants.map((t) => {
+        const active = t.active !== false;
+        const tOwners = owners.filter((u) => u.tenantId === t.id);
+        return `
+        <div class="store-card tenant-card" data-id="${escapeHtml(t.id)}">
+          <div class="store-card-header">
+            <div class="store-icon">🏢</div>
+            <div class="store-info">
+              <div class="store-name">${escapeHtml(t.name || t.id)}</div>
+              <div class="tenant-meta">${active ? "Ενεργός" : "Ανενεργός — οι χρήστες του δεν μπαίνουν"}</div>
+            </div>
+            <div class="store-actions">
+              <button class="icon-btn" data-edit-tenant="${escapeHtml(t.id)}" aria-label="Αλλαγή ονόματος">✏️</button>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="switch-row switch-green">
+              <input type="checkbox" data-tenant-active="${escapeHtml(t.id)}" ${active ? "checked" : ""} />
+              <span class="switch-track" aria-hidden="true"></span>
+              <span>Ενεργός</span>
+            </label>
+          </div>
+          <div class="tenant-owners">
+            <div class="tenant-meta">Ιδιοκτήτες:</div>
+            ${tOwners.length === 0 ? `<div class="owner-row"><span>— κανένας —</span></div>` : tOwners.map((u) => `
+              <div class="owner-row">
+                <span>${escapeHtml(u.email || u.id)}${u.id === me ? " <small>(εσύ)</small>" : ""}</span>
+                ${u.id === me ? "" : `<button type="button" class="icon-btn danger" data-remove-person="${escapeHtml(u.id)}" aria-label="Αφαίρεση ιδιοκτήτη">🗑️</button>`}
+              </div>`).join("")}
+          </div>
+          <div class="tenant-actions">
+            <button type="button" class="btn btn-secondary" data-add-owner="${escapeHtml(t.id)}">+ Ιδιοκτήτης</button>
+          </div>
+        </div>`;
+      }).join("");
+    }
+
+    function showTenantsNotice(html) {
+      tenantsNoticeEl.innerHTML = html;
+      tenantsNoticeEl.classList.toggle("show", !!html);
+    }
+
+    async function setTenantActive(id, active, checkbox) {
+      const t = tenants.find((x) => x.id === id);
+      if (!t) return;
+      if (!active && !confirm(
+        `Απενεργοποίηση του πελάτη «${t.name || id}»;\n\n` +
+        `Οι χρήστες του δεν θα μπορούν να μπουν στην εφαρμογή. Δεν σβήνεται τίποτα — ` +
+        `όταν τον ξανανοίξεις, όλα επιστρέφουν όπως ήταν.`
+      )) { checkbox.checked = true; return; }
+      try {
+        await db.collection("tenants").doc(id).update({ active, name: t.name || id });
+        showToast(active ? "Ο πελάτης ενεργοποιήθηκε" : "Ο πελάτης απενεργοποιήθηκε");
+      } catch (err) {
+        console.error("setTenantActive failed:", err.code || err.message);
+        checkbox.checked = !active;
+        showToast("Σφάλμα: " + (err.code || err.message));
+      }
+    }
+
+    // ── Tenant modal ─────────────────────────────────────────────────
+    function openTenantModal(mode, tenantId) {
+      tenantModalMode = mode;
+      editingTenantId = tenantId || null;
+      tenantForm.reset();
+      setAlarmMsg(tenantErrorEl, "");
+      setAlarmMsg(tenantInfoEl, "");
+      tenantSaveBtn.hidden = false;
+      const t = tenants.find((x) => x.id === tenantId);
+      tenantNameGroup.hidden = (mode === "owner" || mode === "platform");
+      const ownerFields = (mode !== "edit");
+      tenantOwnerEmail.closest(".form-group").hidden = !ownerFields;
+      tenantOwnerPwdGroup.hidden = !ownerFields;
+      tenantOwnerPwd.value = ownerFields ? generatePassword() : "";
+      tenantOwnerEmailLabel.textContent =
+        mode === "owner" ? "Email ιδιοκτήτη *"
+        : mode === "platform" ? "Email διαχειριστή *"
+        : "Email ιδιοκτήτη (προαιρετικό)";
+      tenantModalTitle.textContent =
+        mode === "new" ? "Νέος Πελάτης"
+        : mode === "edit" ? "Αλλαγή ονόματος πελάτη"
+        : mode === "platform" ? "Νέος διαχειριστής λίστας πελατών"
+        : `Νέος ιδιοκτήτης — ${t ? (t.name || t.id) : ""}`;
+      if (mode === "edit" && t) tenantNameInput.value = t.name || "";
+      tenantModal.classList.add("open");
+      setTimeout(() => ((mode === "owner" || mode === "platform") ? tenantOwnerEmail : tenantNameInput).focus(), 100);
+    }
+    function closeTenantModal() {
+      tenantModal.classList.remove("open");
+      editingTenantId = null;
+      tenantOwnerPwd.value = "";
+      setAlarmMsg(tenantInfoEl, "");
+    }
+
+    // Creates the login + the user doc of an owner (tenantId given) or of a
+    // platform admin (tenantId null). Returns true on success.
+    async function createTenantOwner(tenantId, email, password) {
+      let cred;
+      try {
+        cred = await secondaryAuth.createUserWithEmailAndPassword(email, password);
+      } catch (err) {
+        console.error("owner auth create failed:", err.code || err.message);
+        const map = {
+          "auth/email-already-in-use": tenantId
+            ? "Υπάρχει ήδη λογαριασμός με αυτό το email. Κάθε email ανήκει σε έναν μόνο πελάτη — χρησιμοποίησε άλλο."
+            : "Υπάρχει ήδη λογαριασμός με αυτό το email. Ο διαχειριστής όλων μπορεί να του δώσει τον ρόλο «Λίστα πελατών» από «👥 Χρήστες».",
+          "auth/invalid-email": "Μη έγκυρο email.",
+          "auth/weak-password": "Ο κωδικός πρέπει να έχει τουλάχιστον 6 χαρακτήρες.",
+        };
+        setAlarmMsg(tenantErrorEl, map[err.code] || ("Σφάλμα: " + (err.code || err.message)));
+        return false;
+      }
+      try {
+        await db.collection("users").doc(cred.user.uid).set(tenantId ? {
+          tenantId,
+          email,
+          role: "owner",
+          name: null,
+          storeIds: [],
+          permissions: { ...PERM_DEFAULTS.owner },
+          createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+          createdBy: auth.currentUser ? auth.currentUser.uid : null,
+        } : {
+          email,
+          role: "platform",
+          name: null,
+          storeIds: [],
+          createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+          createdBy: auth.currentUser ? auth.currentUser.uid : null,
+        });
+      } catch (err) {
+        console.error("owner doc write failed:", err.code || err.message);
+        setAlarmMsg(tenantErrorEl, "Ο λογαριασμός σύνδεσης φτιάχτηκε αλλά η βάση αρνήθηκε: " + (err.code || err.message));
+        try { await secondaryAuth.signOut(); } catch (e) {}
+        return false;
+      }
+      try { await secondaryAuth.signOut(); } catch (e) {}
+      return true;
+    }
+
+    async function saveTenant() {
+      setAlarmMsg(tenantErrorEl, "");
+      const name = tenantNameInput.value.trim();
+      const email = tenantOwnerEmail.value.trim();
+      const pwd = tenantOwnerPwd.value;
+      const mode = tenantModalMode;
+      if ((mode === "new" || mode === "edit") && !name) { setAlarmMsg(tenantErrorEl, "Γράψε το όνομα του πελάτη."); return; }
+      if ((mode === "owner" || mode === "platform") && !email) { setAlarmMsg(tenantErrorEl, "Γράψε το email."); return; }
+      if (email && pwd.length < 6) { setAlarmMsg(tenantErrorEl, "Ο κωδικός πρέπει να έχει τουλάχιστον 6 χαρακτήρες."); return; }
+      try {
+        if (mode === "edit") {
+          const t = tenants.find((x) => x.id === editingTenantId);
+          await db.collection("tenants").doc(editingTenantId).update({ name, active: !t || t.active !== false });
+          showToast("Το όνομα άλλαξε");
+          closeTenantModal();
+          return;
+        }
+        let tid = editingTenantId;
+        if (mode === "new") {
+          const ref = db.collection("tenants").doc();
+          await ref.set({
+            name,
+            active: true,
+            createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+            createdBy: auth.currentUser ? auth.currentUser.uid : null,
+          });
+          tid = ref.id;
+          editingTenantId = tid;
+        }
+        if (!email) {
+          showToast("Ο πελάτης δημιουργήθηκε");
+          closeTenantModal();
+          return;
+        }
+        if (mode === "new") {
+          // The client exists now; a failed owner step can be retried with «+ Ιδιοκτήτης»
+          tenantModalMode = "owner";
+          tenantNameGroup.hidden = true;
+        }
+        const ok = await createTenantOwner(mode === "platform" ? null : tid, email, pwd);
+        if (!ok) return;
+        tenantSaveBtn.hidden = true;
+        tenantInfoEl.innerHTML =
+          `✅ Έτοιμο. Δώσε στον ${mode === "platform" ? "διαχειριστή" : "ιδιοκτήτη"}:<br>Email: <strong>${escapeHtml(email)}</strong><br>` +
+          `Κωδικός: <strong>${escapeHtml(pwd)}</strong><br>Ο κωδικός δεν εμφανίζεται ξανά.`;
+        tenantInfoEl.classList.add("show");
+      } catch (err) {
+        console.error("saveTenant failed:", err.code || err.message);
+        setAlarmMsg(tenantErrorEl, err.code === "permission-denied"
+          ? "Η βάση αρνήθηκε. Πρώτα πρέπει να δημοσιευτούν οι νέοι κανόνες ασφαλείας."
+          : "Σφάλμα: " + (err.code || err.message));
+      }
+    }
+
+    // Remove an owner or a platform admin: takes away their access (their login
+    // stays in Firebase Authentication, as for any removed user).
+    async function removePerson(uid) {
+      const u = [...ownerUsers(), ...platformUsers()].find((x) => x.id === uid);
+      if (!u || (auth.currentUser && uid === auth.currentUser.uid)) return;
+      const what = u.role === "platform"
+        ? "διαχειριστή λίστας πελατών"
+        : `ιδιοκτήτη του «${tenantName(u.tenantId)}»`;
+      const lastOwner = u.role !== "platform" && ownerUsers().filter((x) => x.tenantId === u.tenantId).length === 1;
+      const typed = prompt(
+        `Αφαίρεση του ${u.email || uid} ως ${what}.
+` +
+        (lastOwner ? `⚠️ Είναι ο μόνος ιδιοκτήτης αυτού του πελάτη.
+` : "") +
+        `Δεν θα μπορεί να μπει στην εφαρμογή.
+
+Γράψε ΔΙΑΓΡΑΦΗ για επιβεβαίωση:`
+      );
+      if ((typed || "").trim().toUpperCase() !== "ΔΙΑΓΡΑΦΗ") { showToast("Ακυρώθηκε"); return; }
+      try {
+        await db.collection("users").doc(uid).delete();
+        showToast("Αφαιρέθηκε");
+      } catch (err) {
+        console.error("removePerson failed:", err.code || err.message);
+        showToast("Σφάλμα: " + (err.code || err.message));
+      }
+    }
+
+    // The global admin hands the client list to the platform admins and keeps
+    // only «Πελάτης 1» (as its owner). After this nobody sees everything.
+    async function finishTransition() {
+      if (!isLegacyAdmin() || platformUsers().length === 0) return;
+      const tn = tenantName(FIRST_TENANT_ID);
+      if (!confirm(
+        `Γίνεσαι Ιδιοκτήτης του «${tn}».
+
+` +
+        `Θα βλέπεις μόνο τα καταστήματα, τους χρήστες και τους εργαζόμενους του «${tn}». ` +
+        `Τη λίστα πελατών θα τη βλέπουν μόνο οι διαχειριστές της.
+
+Συνέχεια;`
+      )) return;
+      try {
+        await db.collection("users").doc(auth.currentUser.uid).update({
+          role: "owner",
+          tenantId: FIRST_TENANT_ID,
+          storeIds: [],
+          permissions: { ...PERM_DEFAULTS.owner },
+        });
+        location.reload();
+      } catch (err) {
+        console.error("finishTransition failed:", err.code || err.message);
+        showToast("Σφάλμα: " + (err.code || err.message));
+      }
+    }
+
+    // ── Backup / migration (global admin only) ───────────────────────
+    async function buildBackup() {
+      const out = { exportedAt: new Date().toISOString(), tenants: null, stores: [], users: [] };
+      try {
+        out.tenants = (await db.collection("tenants").get()).docs.map((d) => ({ id: d.id, data: d.data() }));
+      } catch (e) { /* old rules: tenants not readable */ }
+      const ss = await db.collection("stores").get();
+      for (const d of ss.docs) {
+        const emps = await d.ref.collection("employees").get();
+        out.stores.push({ id: d.id, data: d.data(), employees: emps.docs.map((e) => ({ id: e.id, data: e.data() })) });
+      }
+      out.users = (await db.collection("users").get()).docs.map((d) => ({ id: d.id, data: d.data() }));
+      return out;
+    }
+    function downloadJson(obj, prefix) {
+      const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
+      const blob = new Blob([JSON.stringify(obj, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `${prefix}-${stamp}.json`;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    }
+    const countEmployees = (b) => b.stores.reduce((n, s) => n + s.employees.length, 0);
+
+    async function downloadBackup(btn) {
+      btn.disabled = true;
+      try {
+        const b = await buildBackup();
+        downloadJson(b, "ergani-antigrafo");
+        showToast(`Αντίγραφο: ${b.stores.length} καταστήματα, ${countEmployees(b)} εργαζόμενοι, ${b.users.length} χρήστες`);
+        return b;
+      } catch (err) {
+        console.error("backup failed:", err.code || err.message);
+        showToast("Σφάλμα αντιγράφου: " + (err.code || err.message));
+        return null;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function commitInChunks(refs, data) {
+      for (let i = 0; i < refs.length; i += 400) {
+        const batch = db.batch();
+        refs.slice(i, i + 400).forEach((r) => batch.update(r, data));
+        await batch.commit();
+      }
+    }
+
+    async function runMigration() {
+      if (migrationBusy) return;
+      const me = auth.currentUser ? auth.currentUser.uid : null;
+      migrationBusy = true;
+      renderTenants();
+      try {
+        const before = await downloadBackup(migrateBtn);
+        if (!before) return;
+        const storesTodo = before.stores.filter((s) => !s.data.tenantId);
+        const usersTodo = before.users.filter((u) => !u.data.tenantId && u.id !== me && u.data.role !== "platform");
+        const empBefore = countEmployees(before);
+        if (!confirm(
+          `Μεταφορά στον «Πελάτη 1»:\n• ${storesTodo.length} καταστήματα\n• ${usersTodo.length} χρήστες\n\n` +
+          `Οι ${empBefore} εργαζόμενοι δεν αγγίζονται. Το αντίγραφο ασφαλείας κατέβηκε.\nΣυνέχεια;`
+        )) return;
+        const tRef = db.collection("tenants").doc(FIRST_TENANT_ID);
+        try {
+          const ex = await tRef.get();
+          if (!ex.exists) {
+            await tRef.set({
+              name: "Πελάτης 1",
+              active: true,
+              createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+              createdBy: me,
+            });
+          }
+        } catch (err) {
+          console.error("migration tenant create failed:", err.code || err.message);
+          showTenantsNotice(err.code === "permission-denied"
+            ? "⚠️ Η μεταφορά δεν έγινε: πρώτα πρέπει να δημοσιευτούν οι νέοι κανόνες ασφαλείας στο Firebase. Δεν άλλαξε τίποτα."
+            : "⚠️ Η μεταφορά δεν έγινε: " + escapeHtml(err.code || err.message) + ". Δεν άλλαξε τίποτα.");
+          return;
+        }
+        // Other admins become owners of «Πελάτης 1»; everyone else just gets the tag
+        await commitInChunks([
+          ...storesTodo.map((s) => db.collection("stores").doc(s.id)),
+          ...usersTodo.filter((u) => u.data.role !== "admin").map((u) => db.collection("users").doc(u.id)),
+        ], { tenantId: FIRST_TENANT_ID });
+        await commitInChunks(
+          usersTodo.filter((u) => u.data.role === "admin").map((u) => db.collection("users").doc(u.id)),
+          { tenantId: FIRST_TENANT_ID, role: "owner" }
+        );
+        // Check by reading everything again
+        const after = await buildBackup();
+        const okStores = after.stores.filter((s) => storesTodo.some((x) => x.id === s.id) && s.data.tenantId === FIRST_TENANT_ID).length;
+        const okUsers = after.users.filter((u) => usersTodo.some((x) => x.id === u.id) && u.data.tenantId === FIRST_TENANT_ID).length;
+        const empAfter = countEmployees(after);
+        const allOk = okStores === storesTodo.length && okUsers === usersTodo.length && empAfter === empBefore;
+        showTenantsNotice(
+          `${allOk ? "✅ Η μεταφορά ολοκληρώθηκε." : "⚠️ Η μεταφορά έγινε, αλλά κάτι δεν ταιριάζει — μη συνεχίσεις, στείλε μου φωτογραφία."}<br>` +
+          `Καταστήματα: ${okStores} από ${storesTodo.length} · Χρήστες: ${okUsers} από ${usersTodo.length} · ` +
+          `Εργαζόμενοι: πριν ${empBefore}, μετά ${empAfter}.`
+        );
+      } catch (err) {
+        console.error("migration failed:", err.code || err.message);
+        showTenantsNotice("⚠️ Σφάλμα στη μεταφορά: " + escapeHtml(err.code || err.message) +
+          ". Υπάρχει το αντίγραφο ασφαλείας· μπορείς να πατήσεις «Αναίρεση μεταφοράς».");
+      } finally {
+        migrationBusy = false;
+        renderTenants();
+      }
+    }
+
+    async function undoMigration() {
+      const st = stores.filter((s) => s.tenantId === FIRST_TENANT_ID);
+      const us = users.filter((u) => u.tenantId === FIRST_TENANT_ID);
+      if (!confirm(
+        `Αναίρεση μεταφοράς:\nαφαιρείται η ετικέτα «Πελάτης 1» από ${st.length} καταστήματα και ${us.length} χρήστες.\n\n` +
+        `Δεν σβήνεται κανένα δεδομένο. Πρώτα κατεβαίνει αντίγραφο ασφαλείας. Συνέχεια;`
+      )) return;
+      const b = await downloadBackup(undoMigrationBtn);
+      if (!b) return;
+      try {
+        await commitInChunks([
+          ...st.map((s) => db.collection("stores").doc(s.id)),
+          ...us.map((u) => db.collection("users").doc(u.id)),
+        ], { tenantId: firebase.firestore.FieldValue.delete() });
+        showTenantsNotice(`↩️ Έγινε αναίρεση: ${st.length} καταστήματα και ${us.length} χρήστες είναι ξανά χωρίς πελάτη.`);
+      } catch (err) {
+        console.error("undo migration failed:", err.code || err.message);
+        showTenantsNotice("⚠️ Σφάλμα στην αναίρεση: " + escapeHtml(err.code || err.message));
+      }
+    }
+
+    // ── Events: tenants ──────────────────────────────────────────────
+    addTenantBtn.addEventListener("click", () => openTenantModal("new"));
+    addPlatformAdminBtn.addEventListener("click", () => openTenantModal("platform"));
+    finishTransitionBtn.addEventListener("click", finishTransition);
+    platformAdminsList.addEventListener("click", (e) => {
+      const rm = e.target.closest("[data-remove-person]");
+      if (rm) removePerson(rm.dataset.removePerson);
+    });
+    tenantCancelBtn.addEventListener("click", closeTenantModal);
+    tenantGenPwdBtn.addEventListener("click", () => { tenantOwnerPwd.value = generatePassword(); });
+    tenantCopyPwdBtn.addEventListener("click", () => copyToClipboard(tenantOwnerPwd.value, tenantCopyPwdBtn));
+    tenantForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      tenantSaveBtn.disabled = true;
+      try { await saveTenant(); } finally { tenantSaveBtn.disabled = false; }
+    });
+    tenantsListEl.addEventListener("click", (e) => {
+      const ed = e.target.closest("[data-edit-tenant]");
+      if (ed) { openTenantModal("edit", ed.dataset.editTenant); return; }
+      const ow = e.target.closest("[data-add-owner]");
+      if (ow) { openTenantModal("owner", ow.dataset.addOwner); return; }
+      const rm = e.target.closest("[data-remove-person]");
+      if (rm) { removePerson(rm.dataset.removePerson); return; }
+    });
+    tenantsListEl.addEventListener("change", (e) => {
+      const cb = e.target.closest("[data-tenant-active]");
+      if (cb) setTenantActive(cb.dataset.tenantActive, cb.checked, cb);
+    });
+    migrateBtn.addEventListener("click", runMigration);
+    backupBtn.addEventListener("click", () => downloadBackup(backupBtn));
+    undoMigrationBtn.addEventListener("click", undoMigration);
+    userTenantSelect.addEventListener("change", () => renderStoreCheckboxes(getSelectedStoreIds()));
+
     // ── Users (admin only) ───────────────────────────────────────────
     let usersUnsub = null;
 
     function roleLabel(role) {
       return role === "admin"   ? "Admin"
+           : role === "owner"   ? "Ιδιοκτήτης"
+           : role === "platform" ? "Πλατφόρμα"
            : role === "manager" ? "Υπεύθυνος"
            : role === "cashier" ? "Ταμίας"
            : "Σε αναμονή";
     }
     function roleClass(role) {
-      return role === "admin"   ? "role-admin"
+      return (role === "admin" || role === "owner" || role === "platform") ? "role-admin"
            : role === "manager" ? "role-manager"
            : role === "cashier" ? "role-cashier"
            : "role-pending";
@@ -2643,7 +3397,8 @@
             <div class="user-email">${escapeHtml(u.email || "")} ${isMe ? "<small>(εσύ)</small>" : ""}</div>
             <div class="user-meta">
               <span class="role-badge ${roleClass(u.role)}">${roleLabel(u.role)}</span>
-              ${storeNames ? `<span>${storeNames}</span>` : (u.role === "admin" ? "<span>(όλα)</span>" : "")}
+              ${storeNames ? `<span>${storeNames}</span>` : (isFullRole(u.role) ? "<span>(όλα)</span>" : "")}
+              ${isLegacyAdmin() && u.tenantId ? `<span class="tenant-tag">${escapeHtml(tenantName(u.tenantId))}</span>` : ""}
             </div>
           </div>
           <button class="icon-btn" data-edit-user="${u.id}" aria-label="Επεξεργασία">✏️</button>
@@ -2654,12 +3409,16 @@
 
     function startUsersListener() {
       if (usersUnsub) return;
-      usersUnsub = db.collection("users")
+      const tid = myTenantId();
+      const usersQuery = tid
+        ? db.collection("users").where("tenantId", "==", tid)
+        : db.collection("users");
+      usersUnsub = usersQuery
         .onSnapshot(
           (snap) => {
             users = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-            // Sort: admin → manager → cashier → pending; then email
-            const order = { admin: 0, manager: 1, cashier: 2 };
+            // Sort: admin/owner → manager → cashier → pending; then email
+            const order = { platform: -1, admin: 0, owner: 0, manager: 1, cashier: 2 };
             users.sort((a, b) => {
               const ra = order[a.role] ?? 3;
               const rb = order[b.role] ?? 3;
@@ -2667,6 +3426,7 @@
               return (a.email || "").localeCompare(b.email || "");
             });
             renderUsers();
+            if (isLegacyAdmin()) renderTenants();
             if (userModal.classList.contains("open") && editingUserId) renderUserMgrQrs();
           },
           (err) => {
@@ -2739,11 +3499,15 @@
     }
 
     function renderStoreCheckboxes(selectedIds) {
-      if (stores.length === 0) {
+      // Global admin: offer only the stores of the client picked for this user
+      const list = (isLegacyAdmin() && !userTenantGroup.hidden)
+        ? stores.filter((s) => (s.tenantId || "") === userTenantSelect.value)
+        : stores;
+      if (list.length === 0) {
         userStoresGroup.innerHTML = `<div class="hint">Πρόσθεσε πρώτα καταστήματα στο tab «Καταστήματα».</div>`;
         return;
       }
-      userStoresGroup.innerHTML = stores.map((s) => `
+      userStoresGroup.innerHTML = list.map((s) => `
         <label class="check-row">
           <input type="checkbox" value="${s.id}" ${selectedIds.includes(s.id) ? "checked" : ""}>
           ${escapeHtml(s.name || "")}
@@ -2808,7 +3572,10 @@
         // Password cannot be changed client-side — offer the reset e-mail instead
         userResetPwdGroup.hidden = false;
         userNameInput.value = u.name || "";
-        setRolePill(u.role || "cashier");
+        configureUserRoleAndTenant(u);
+        // An admin that belongs to a client is that client's owner
+        const shownRole = (u.role === "admin" && u.tenantId && !isLegacyAdmin()) ? "owner" : (u.role || "cashier");
+        setRolePill(shownRole);
         // restore actual perms (override defaults)
         const p = u.permissions || {};
         permView.checked     = !!p.viewEmployees;
@@ -2826,6 +3593,7 @@
         userPasswordInput.required = true;
         userPasswordInput.value = generatePassword();
         userResetPwdGroup.hidden = true;
+        configureUserRoleAndTenant(null);
         setRolePill("cashier");
         renderStoreCheckboxes([]);
       }
@@ -2946,17 +3714,31 @@
 
     async function saveUser(formData) {
       hideUserError();
-      const { email, password, name, role, storeIds, permissions } = formData;
+      const { email, password, name, storeIds, permissions } = formData;
+      let role = formData.role;
       if (!role) { showUserError("Διάλεξε ρόλο"); return; }
+
+      // Which client the user belongs to. Owners: always their own (the rules
+      // enforce it). Global admin: the client picked in the form.
+      let tenantId = myTenantId();
+      const pickTenant = !tenantId && isLegacyAdmin() && !userTenantGroup.hidden;
+      if (pickTenant) {
+        tenantId = userTenantSelect.value || null;
+        if (role === "platform") tenantId = null;   // platform admins belong to no client
+        if (!tenantId && role !== "admin" && role !== "platform") { showUserError("Διάλεξε πελάτη"); return; }
+        if (tenantId && role === "admin") role = "owner";
+      }
 
       if (editingUserId) {
         try {
-          await db.collection("users").doc(editingUserId).update({
+          const upd = {
             name: name || null,
             role,
-            storeIds: role === "admin" ? [] : storeIds,
+            storeIds: (isFullRole(role) || role === "platform") ? [] : storeIds,
             permissions,
-          });
+          };
+          if (pickTenant) upd.tenantId = tenantId || firebase.firestore.FieldValue.delete();
+          await db.collection("users").doc(editingUserId).update(upd);
           // Be explicit: this saves role/stores/permissions only, never the password
           showToast("Τα στοιχεία ενημερώθηκαν (ο κωδικός δεν αλλάζει από εδώ)");
           closeUserModal();
@@ -3005,10 +3787,11 @@
       const newUid = cred.user.uid;
       try {
         await db.collection("users").doc(newUid).set({
+          ...(tenantId ? { tenantId } : {}),
           email,
           role,
           name: name || null,
-          storeIds: role === "admin" ? [] : storeIds,
+          storeIds: (isFullRole(role) || role === "platform") ? [] : storeIds,
           permissions,
           createdAt: firebase.firestore.FieldValue.serverTimestamp(),
           createdBy: auth.currentUser ? auth.currentUser.uid : null,
@@ -3075,7 +3858,9 @@
       const storesTabBtn = document.querySelector('.tab-btn[data-tab="stores"]');
       const employeesTabBtn = document.querySelector('.tab-btn[data-tab="employees"]');
       if (storesTabBtn) storesTabBtn.hidden = !isAdminRole;
+      if (employeesTabBtn) employeesTabBtn.hidden = false;
       usersTabBtn.hidden = !isAdminRole;
+      tenantsTabBtn.hidden = !isLegacyAdmin();
       // Manager-QR tab: visible if user has at least one stored manager QR
       const myDoc = currentUserDoc || {};
       const myMgrQRs = myDoc.managerQRs || {};
@@ -3464,6 +4249,16 @@
         storeModalTitle.textContent = "Επεξεργασία Καταστήματος";
       } else {
         storeModalTitle.textContent = "Νέο Κατάστημα";
+      }
+      // Global admin picks the client; owners never see this (their stores are always theirs)
+      const showTenantPick = isLegacyAdmin() && tenants.length > 0;
+      storeTenantGroup.hidden = !showTenantPick;
+      if (showTenantPick) {
+        const cur = storeId ? ((stores.find((x) => x.id === storeId) || {}).tenantId || "") : defaultTenantId();
+        storeTenantSelect.innerHTML =
+          (cur === "" ? `<option value="">— Χωρίς πελάτη —</option>` : "") +
+          tenants.map((t) => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.name || t.id)}</option>`).join("");
+        storeTenantSelect.value = cur;
       }
       storeModal.classList.add("open");
       setTimeout(() => storeNameInput.focus(), 100);
@@ -3966,13 +4761,13 @@
     }
 
     function canEditTicks() {
-      const role = (currentUserDoc && currentUserDoc.role) || null;
+      const role = uiRole();
       if (role === "admin") return true;
       const p = (currentUserDoc && currentUserDoc.permissions) || {};
       return !!(p.tickDays || p.editEmployees || p.scanQR);
     }
     function isAdminUser() {
-      return ((currentUserDoc && currentUserDoc.role) || null) === "admin";
+      return uiRole() === "admin";
     }
 
     // Today's day key (mon/tue/.../sun)
@@ -4042,7 +4837,7 @@
       detCode.textContent = e.code || "—";
 
       // Action buttons depend on role/permissions
-      const role = (currentUserDoc && currentUserDoc.role) || null;
+      const role = uiRole();
       const isAdminRole = role === "admin";
       const perms = (currentUserDoc && currentUserDoc.permissions) || {};
       detEditBtn.hidden   = !(isAdminRole || perms.editEmployees);
@@ -4066,7 +4861,9 @@
       allTab.hidden       = (name !== "all");
       usersTab.hidden     = (name !== "users");
       mgrQrTab.hidden     = (name !== "mgrqr");
+      tenantsTab.hidden   = (name !== "tenants");
       if (name === "mgrqr") renderMgrQrTab();
+      if (name === "tenants") renderTenants();
       if (name === "employees") {
         // Re-freeze order when entering employees tab (so tick-floats settle on next visit)
         window._frozenEmpOrder = null;
@@ -4433,6 +5230,7 @@
         usersTabBtn.hidden = true;
         allTabBtn.hidden = true;
         mgrQrTabBtn.hidden = true;
+        tenantsTabBtn.hidden = true;
         currentUserDoc = null;
         setAuthMode("login");
         showOnly(loginView);
@@ -4454,33 +5252,33 @@
       }
 
       if (!userDoc.exists) {
-        const isBootstrap = (user.email || "").toLowerCase() === BOOTSTRAP_ADMIN_EMAIL;
-        if (isBootstrap) {
-          try {
-            await userRef.set({
-              email: user.email,
-              role: "admin",
-              createdAt: firebase.firestore.FieldValue.serverTimestamp(),
-            });
-          } catch (err) {
-            console.error("bootstrap admin set failed:", err);
-            showOnly(loginView);
-            showAuthError("Σφάλμα δημιουργίας admin: " + (err.code || err.message));
-            return;
-          }
-          userDoc = await userRef.get();
-        } else {
-          // No user doc and not bootstrap admin → not authorized. Sign out cleanly.
-          await auth.signOut();
-          showOnly(loginView);
-          showAuthError("Ο λογαριασμός δεν είναι ενεργός. Επικοινώνησε με τον διαχειριστή.");
-          return;
-        }
+        // Nobody becomes admin automatically: roles are given from inside the app.
+        await auth.signOut();
+        showOnly(loginView);
+        showAuthError("Ο λογαριασμός δεν είναι ενεργός. Επικοινώνησε με τον διαχειριστή.");
+        return;
       }
 
       const data = userDoc.data() || {};
+
+      // A deactivated client: nobody of theirs gets in (the rules block them too).
+      if (data.tenantId) {
+        try {
+          const tSnap = await db.collection("tenants").doc(data.tenantId).get();
+          if (tSnap.exists && tSnap.data().active === false) {
+            await auth.signOut();
+            showOnly(loginView);
+            showAuthError("Ο λογαριασμός της επιχείρησης είναι ανενεργός. Επικοινώνησε με τον διαχειριστή.");
+            return;
+          }
+        } catch (err) {
+          // Older rules don't allow reading tenants yet — carry on as before
+          console.warn("tenant check skipped:", err.code || err.message);
+        }
+      }
+
       currentUserDoc = data;
-      if (data.role === "admin") {
+      if (data.role === "admin" || data.role === "owner") {
         applyPermissions("admin", {});
         applyEmployeePermissions("admin", {});
         allTabBtn.hidden = false;
@@ -4488,6 +5286,14 @@
         switchTab("stores");
         startStoresListener();
         startUsersListener();
+        if (isLegacyAdmin()) startTenantsListener();
+      } else if (data.role === "platform") {
+        // Platform admin: the client list only — no stores, users or employees
+        document.querySelectorAll(".tab-btn").forEach((b) => { b.hidden = true; });
+        tenantsTabBtn.hidden = false;
+        showOnly(appView);
+        switchTab("tenants");
+        startTenantsListener();
       } else if (data.role === "manager" || data.role === "cashier") {
         applyPermissions(data.role, data.permissions || {});
         applyEmployeePermissions(data.role, data.permissions || {});
