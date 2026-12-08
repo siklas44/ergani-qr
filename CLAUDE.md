@@ -30,6 +30,13 @@ Multi-store, role-based (admin / manager / cashier).
 - Νέος λογαριασμός χωρίς καρτέλα στη βάση → αποσυνδέεται («δεν είναι ενεργός»). Κανείς δεν γίνεται admin αυτόματα.
 - Αφαίρεση = σβήσιμο καρτέλας χρήστη με πληκτρολόγηση «ΔΙΑΓΡΑΦΗ»· ο λογαριασμός σύνδεσης μένει στο Firebase Auth.
 
+## Εγγραφή νέου πελάτη από URL
+- **2026-12-08, Φώτης:** «θα δίνω εγώ το URL και θα πηγαίνει να κάνει εγγραφή ο άνθρωπος» — με επιβεβαίωση email
+  και έγκριση από αυτόν. Γιατί: να μη φτιάχνει ο ίδιος λογαριασμούς· ίσως πουληθεί κάποια στιγμή.
+- URL: `…/ergani-qr/?eggrafi`. Έγκριση από «🏢 Πελάτες» → «Αιτήσεις εγγραφής» (platform ή παλιός admin),
+  μόνο με επιβεβαιωμένο email (το ελέγχουν και οι κανόνες). Έγκριση = νέος πελάτης + ιδιοκτήτης (ένα batch).
+- Αυτο-εγγραφή: ο χρήστης γράφει μόνο `email, role:null, name, createdAt` — ποτέ storeIds/permissions/tenantId.
+
 ## Ρόλοι
 | Ρόλος | Δικαιώματα |
 |---|---|
@@ -65,6 +72,10 @@ Multi-store, role-based (admin / manager / cashier).
     viewEmployees, showQR, scanQR, addEmployees, editEmployees, deleteEmployees
   },
   createdAt, createdBy
+
+/signupRequests/{uid}        (αυτο-εγγραφή από ?eggrafi)
+  email, name, shopName, status: "pending"|"approved"|"rejected", emailVerified: boolean,
+  tenantId?, createdAt, decidedAt?, decidedBy?     (delete: απαγορεύεται)
 
 /stores/{storeId}
   tenantId?, name, address?, showSchedule?: boolean, ntfyTopic?: string|null, createdAt, createdBy

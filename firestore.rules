@@ -123,9 +123,10 @@ service cloud.firestore {
             && request.resource.data.role == 'platform'
             && !('tenantId' in request.resource.data))
         // Self sign-up: allowed only without any role (= no access until someone grants it)
+        // Only these fields, so nobody can hand themselves stores or permissions.
         || (request.auth.uid == uid
             && request.resource.data.email == request.auth.token.email
-            && !('tenantId' in request.resource.data)
+            && request.resource.data.keys().hasOnly(['email', 'role', 'name', 'createdAt'])
             && request.resource.data.role == null)
       );
 
@@ -133,13 +134,54 @@ service cloud.firestore {
         || (isOwner()
             && resource.data.get('tenantId', null) == myTenant()
             && request.resource.data.get('tenantId', null) == myTenant()
-            && request.resource.data.get('role', null) in ['owner', 'manager', 'cashier']);
+            && request.resource.data.get('role', null) in ['owner', 'manager', 'cashier'])
+        // Approving a sign-up: a platform admin turns a waiting account (no role,
+        // no client) into the owner of a new client, only once its e-mail is confirmed.
+        || (isPlatform()
+            && resource.data.get('role', null) == null
+            && resource.data.get('tenantId', null) == null
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'tenantId', 'name'])
+            && request.resource.data.role == 'owner'
+            && request.resource.data.tenantId is string
+            && existsAfter(/databases/$(database)/documents/tenants/$(request.resource.data.tenantId))
+            && get(/databases/$(database)/documents/signupRequests/$(uid)).data.emailVerified == true);
 
       // Platform admins can remove owners and other platform admins (never themselves)
       allow delete: if isLegacyAdmin()
         || (isOwner() && resource.data.get('tenantId', null) == myTenant())
         || (isPlatform() && request.auth.uid != uid
             && resource.data.get('role', null) in ['owner', 'platform']);
+    }
+
+    // ─── /signupRequests/{uid} ───────────────────────────────────────────
+    // A new business signs up on its own (from the sign-up URL); a platform admin approves it.
+    match /signupRequests/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || isLegacyAdmin() || isPlatform());
+      allow list: if isLegacyAdmin() || isPlatform();
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['email', 'name', 'shopName', 'status', 'emailVerified', 'createdAt'])
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.status == 'pending'
+        && request.resource.data.emailVerified == false
+        && request.resource.data.shopName is string
+        && request.resource.data.shopName.size() > 0
+        && request.resource.data.shopName.size() <= 100
+        && request.resource.data.name is string
+        && request.resource.data.name.size() <= 100;
+      allow update: if
+        // the applicant marks the e-mail confirmed — only if Firebase says so
+        (signedIn() && request.auth.uid == uid
+          && resource.data.status == 'pending'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['emailVerified'])
+          && request.resource.data.emailVerified == true
+          && request.auth.token.email_verified == true)
+        // a platform admin (or the old global admin) decides
+        || ((isLegacyAdmin() || isPlatform())
+          && resource.data.status == 'pending'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'tenantId', 'decidedAt', 'decidedBy'])
+          && (request.resource.data.status == 'rejected'
+              || (request.resource.data.status == 'approved' && resource.data.emailVerified == true)));
+      allow delete: if false;
     }
 
     // ─── /stores/{storeId} ────────────────────────────────────

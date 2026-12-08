@@ -176,6 +176,70 @@ await t("L becomes owner of t1", updateDoc(doc(L, "users/L"), { role: "owner", t
 await t("ex-L no longer global", getDocs(collection(L, "stores")), false);
 await t("ex-L sees own client", getDocs(query(collection(L, "stores"), where("tenantId", "==", "t1"))), true);
 
+
+// ───────── SELF SIGN-UP (from the sign-up URL) + APPROVAL ─────────
+await env.clearFirestore();
+await seed(async (f) => {
+  await setDoc(doc(f, "users/L"), { email: "l@x", role: "admin" });
+  await setDoc(doc(f, "users/P"), { email: "p@x", role: "platform" });
+  await setDoc(doc(f, "tenants/t1"), { name: "T1", active: true });
+  await setDoc(doc(f, "stores/s1"), { name: "S1", tenantId: "t1" });
+  await setDoc(doc(f, "users/O1"), { email: "o1@x", role: "owner", tenantId: "t1" });
+});
+{
+  const ctx = (uid, email, verified) => env.authenticatedContext(uid, { email, email_verified: verified }).firestore();
+  const N = ctx("N", "n@x", false);
+  const req = { email: "n@x", name: "Νίκος", shopName: "Καφέ Νίκος", status: "pending", emailVerified: false, createdAt: new Date() };
+  await t("su self user doc", setDoc(doc(N, "users/N"), { email: "n@x", role: null, name: "Νίκος", createdAt: new Date() }), true);
+  await t("su self user doc with storeIds denied", setDoc(doc(ctx("X", "x@x", false), "users/X"), { email: "x@x", role: null, storeIds: ["s1"], permissions: { viewEmployees: true } }), false);
+  await t("su request ok", setDoc(doc(N, "signupRequests/N"), req), true);
+  await t("su request for someone else", setDoc(doc(N, "signupRequests/Z"), req), false);
+  await t("su request already verified", setDoc(doc(ctx("Y", "y@x", true), "signupRequests/Y"), { ...req, email: "y@x", emailVerified: true }), false);
+  await t("su request approved by self", setDoc(doc(ctx("Y2", "y2@x", true), "signupRequests/Y2"), { ...req, email: "y2@x", status: "approved" }), false);
+  await t("su request wrong email", setDoc(doc(ctx("Y3", "y3@x", false), "signupRequests/Y3"), { ...req }), false);
+  await t("su request empty shop", setDoc(doc(ctx("Y4", "y4@x", false), "signupRequests/Y4"), { ...req, email: "y4@x", shopName: "" }), false);
+  await t("su request extra field", setDoc(doc(ctx("Y5", "y5@x", false), "signupRequests/Y5"), { ...req, email: "y5@x", tenantId: "t1" }), false);
+  await t("su self read request", getDoc(doc(N, "signupRequests/N")), true);
+  await t("su owner cannot list requests", getDocs(collection(db("O1"), "signupRequests")), false);
+  await t("su owner cannot read request", getDoc(doc(db("O1"), "signupRequests/N")), false);
+  await t("su P list pending", getDocs(query(collection(db("P"), "signupRequests"), where("status", "==", "pending"))), true);
+  await t("su L list pending", getDocs(query(collection(db("L"), "signupRequests"), where("status", "==", "pending"))), true);
+  await t("su mark verified while not verified", updateDoc(doc(N, "signupRequests/N"), { emailVerified: true }), false);
+  await t("su self approve", updateDoc(doc(ctx("N", "n@x", true), "signupRequests/N"), { status: "approved" }), false);
+  // approve before the e-mail is confirmed → denied
+  {
+    const P = db("P"); const b = writeBatch(P);
+    b.set(doc(P, "tenants/tn"), { name: "Καφέ Νίκος", active: true });
+    b.update(doc(P, "users/N"), { role: "owner", tenantId: "tn", name: "Νίκος" });
+    b.update(doc(P, "signupRequests/N"), { status: "approved", tenantId: "tn" });
+    await t("su P approve unverified denied", b.commit(), false);
+  }
+  await t("su mark verified", updateDoc(doc(ctx("N", "n@x", true), "signupRequests/N"), { emailVerified: true }), true);
+  await t("su still no access before approval", getDoc(doc(N, "stores/s1")), false);
+  await t("su P cannot make waiting user a manager", updateDoc(doc(db("P"), "users/N"), { role: "manager", tenantId: "t1" }), false);
+  await t("su P cannot make waiting user owner of missing client", updateDoc(doc(db("P"), "users/N"), { role: "owner", tenantId: "nope" }), false);
+  await t("su P cannot move owner O1", updateDoc(doc(db("P"), "users/O1"), { role: "owner", tenantId: "tn" }), false);
+  {
+    const P = db("P"); const b = writeBatch(P);
+    b.set(doc(P, "tenants/tn"), { name: "Καφέ Νίκος", active: true });
+    b.update(doc(P, "users/N"), { role: "owner", tenantId: "tn", name: "Νίκος" });
+    b.update(doc(P, "signupRequests/N"), { status: "approved", tenantId: "tn", decidedBy: "P" });
+    await t("su P approve verified", b.commit(), true);
+  }
+  const N2 = ctx("N", "n@x", true);
+  await t("su new owner creates store", setDoc(doc(N2, "stores/sn"), { name: "Μαγαζί", tenantId: "tn" }), true);
+  await t("su new owner cannot see t1", getDoc(doc(N2, "stores/s1")), false);
+  await t("su new owner lists own stores", getDocs(query(collection(N2, "stores"), where("tenantId", "==", "tn"))), true);
+  await t("su decided request cannot change", updateDoc(doc(db("P"), "signupRequests/N"), { status: "rejected" }), false);
+  await t("su request delete denied", deleteDoc(doc(db("L"), "signupRequests/N")), false);
+  // rejection
+  const R = ctx("R", "r@x", false);
+  await setDoc(doc(R, "users/R"), { email: "r@x", role: null });
+  await setDoc(doc(R, "signupRequests/R"), { ...req, email: "r@x" });
+  await t("su L reject", updateDoc(doc(db("L"), "signupRequests/R"), { status: "rejected", decidedBy: "L" }), true);
+  await t("su rejected cannot mark verified", updateDoc(doc(ctx("R", "r@x", true), "signupRequests/R"), { emailVerified: true }), false);
+}
+
 console.log(`PASS ${pass}  FAIL ${fail}`);
 await env.cleanup();
 process.exit(fail ? 1 : 0);
