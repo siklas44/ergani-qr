@@ -262,6 +262,22 @@
       outline: none;
       transition: border-color 0.15s, box-shadow 0.15s;
     }
+    /* Show/hide password: eye button inside the field, 44x44 tap target */
+    .pwd-wrap { position: relative; }
+    .form-group .pwd-wrap input { padding-right: 52px; }
+    .pwd-eye {
+      position: absolute; top: 50%; right: 2px; transform: translateY(-50%);
+      width: 44px; height: 44px; padding: 0;
+      display: flex; align-items: center; justify-content: center;
+      background: none; border: none; border-radius: 8px;
+      color: var(--muted); cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .pwd-eye:hover, .pwd-eye:focus-visible { color: var(--primary); }
+    .pwd-eye:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+    .pwd-eye .eye-closed { display: none; }
+    .pwd-eye[aria-pressed="true"] .eye-open { display: none; }
+    .pwd-eye[aria-pressed="true"] .eye-closed { display: block; }
     .form-group input:focus {
       border-color: var(--primary);
       box-shadow: 0 0 0 3px rgba(13,110,253,0.15);
@@ -1217,7 +1233,13 @@
         </div>
         <div class="form-group">
           <label for="loginPassword">Κωδικός</label>
-          <input type="password" id="loginPassword" required minlength="6" autocomplete="current-password" />
+          <div class="pwd-wrap">
+            <input type="password" id="loginPassword" required minlength="6" autocomplete="current-password" />
+            <button type="button" class="pwd-eye" data-target="loginPassword" aria-label="Εμφάνιση κωδικού" aria-pressed="false" title="Εμφάνιση κωδικού">
+              <svg class="eye-open" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+              <svg class="eye-closed" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M17.94 17.94A10.07 10.07 0 0 1 12 19c-7 0-11-7-11-7a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 7 11 7a18.5 18.5 0 0 1-2.16 3.19M14.12 14.12a3 3 0 1 1-4.24-4.24M1 1l22 22"/></svg>
+            </button>
+          </div>
         </div>
         <button type="submit" class="btn btn-primary" id="loginBtn">Σύνδεση</button>
         <div class="links">
@@ -5181,8 +5203,30 @@
       hideAuthMessages();
     }
 
+    // Show/hide password eye buttons (any .pwd-eye with data-target)
+    function setPwdVisible(btn, visible) {
+      const input = $(btn.dataset.target);
+      if (!input) return;
+      input.type = visible ? "text" : "password";
+      btn.setAttribute("aria-pressed", visible ? "true" : "false");
+      const label = visible ? "Απόκρυψη κωδικού" : "Εμφάνιση κωδικού";
+      btn.setAttribute("aria-label", label);
+      btn.title = label;
+    }
+    document.querySelectorAll(".pwd-eye").forEach((btn) => {
+      // Keep focus (and the iPhone keyboard) on the field while toggling
+      btn.addEventListener("mousedown", (e) => e.preventDefault());
+      btn.addEventListener("click", () => {
+        setPwdVisible(btn, btn.getAttribute("aria-pressed") !== "true");
+      });
+    });
+    function hideAllPasswords() {
+      document.querySelectorAll(".pwd-eye").forEach((btn) => setPwdVisible(btn, false));
+    }
+
     loginForm.addEventListener("submit", async (e) => {
       e.preventDefault();
+      hideAllPasswords(); // never leave the password visible after sending
       hideAuthMessages();
       const email = loginEmail.value.trim();
       const pass  = loginPasswordEl.value;
