@@ -498,6 +498,11 @@
 
     /* Pending state */
     .pending-card { text-align: center; }
+    .pending-card .btn { width: 100%; min-height: 44px; margin-top: 10px; }
+    .request-row { border-top: 1px solid var(--border); padding: 12px 0 4px; margin-top: 12px; }
+    .request-row .request-meta { color: var(--muted); font-size: 0.9rem; word-break: break-all; }
+    .request-row .tenant-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+    .request-row .tenant-actions .btn { min-height: 44px; }
     .pending-card .icon {
       font-size: 2.5rem;
       margin-bottom: 12px;
@@ -1223,10 +1228,20 @@
   <div class="auth-screen" id="loginView" hidden>
     <div class="auth-card">
       <h1>Εργάνη QR</h1>
-      <p class="sub">Σύνδεση στον λογαριασμό σου</p>
+      <p class="sub" id="authSub">Σύνδεση στον λογαριασμό σου</p>
       <div class="auth-error" id="authError"></div>
       <div class="auth-info" id="authInfo"></div>
       <form id="loginForm">
+        <div id="signupExtra" hidden>
+          <div class="form-group">
+            <label for="signupShop">Όνομα επιχείρησης</label>
+            <input type="text" id="signupShop" maxlength="100" autocomplete="organization" />
+          </div>
+          <div class="form-group">
+            <label for="signupName">Ονοματεπώνυμο</label>
+            <input type="text" id="signupName" maxlength="100" autocomplete="name" />
+          </div>
+        </div>
         <div class="form-group">
           <label for="loginEmail">Email</label>
           <input type="email" id="loginEmail" required autocomplete="email" />
@@ -1254,11 +1269,14 @@
   <div class="auth-screen" id="pendingView" hidden>
     <div class="auth-card pending-card">
       <div class="icon">⏳</div>
-      <h2>Λογαριασμός σε αναμονή</h2>
-      <p>
+      <h2 id="pendingTitle">Λογαριασμός σε αναμονή</h2>
+      <p id="pendingText">
         Ο λογαριασμός σου δημιουργήθηκε αλλά δεν έχει ακόμα δικαιώματα.<br>
         Επικοινώνησε με τον διαχειριστή για να εγκριθεί.
       </p>
+      <div class="auth-info" id="pendingInfo"></div>
+      <button class="btn btn-primary btn-tall" id="pendingCheckBtn" hidden>Το επιβεβαίωσα</button>
+      <button class="btn btn-secondary btn-tall" id="pendingResendBtn" hidden>Στείλε ξανά το email</button>
       <button class="btn btn-secondary" id="pendingLogoutBtn">Αποσύνδεση</button>
     </div>
   </div>
@@ -1291,6 +1309,15 @@
           <h3>Μεταφορά στους «πελάτες»</h3>
           <p id="migrationText"></p>
           <button type="button" class="btn btn-primary btn-tall" id="migrateBtn">Μεταφορά στον «Πελάτη 1»</button>
+        </div>
+        <div id="signupRequestsBox" class="tenant-box">
+          <h3>Αιτήσεις εγγραφής</h3>
+          <p>Δώσε αυτό το URL σε όποιον θέλεις να γραφτεί μόνος του. Μετά την εγγραφή και την επιβεβαίωση του email του, η αίτηση εμφανίζεται εδώ για έγκριση.</p>
+          <div class="owner-row">
+            <span id="signupUrlText"></span>
+            <button type="button" class="btn btn-secondary" id="copySignupUrlBtn">Αντιγραφή</button>
+          </div>
+          <div id="signupRequestsList"></div>
         </div>
         <button class="add-btn" id="addTenantBtn">+ Νέος Πελάτης</button>
         <div class="list" id="tenantsList"></div>
@@ -1747,6 +1774,7 @@
     const db = firebase.firestore();
     const auth = firebase.auth();
     auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
+    auth.languageCode = "el";   // Firebase e-mails (confirmation, password reset) in Greek
 
     // Secondary app: used by admin to create new users without logging out
     const secondaryApp  = firebase.initializeApp(firebaseConfig, "secondary");
@@ -1779,6 +1807,15 @@
     const userEmailEl = $("userEmail");
     const logoutBtn   = $("logoutBtn");
     const pendingLogoutBtn = $("pendingLogoutBtn");
+    const authSub      = $("authSub");
+    const signupExtra  = $("signupExtra");
+    const signupShop   = $("signupShop");
+    const signupName   = $("signupName");
+    const pendingTitle = $("pendingTitle");
+    const pendingText  = $("pendingText");
+    const pendingInfo  = $("pendingInfo");
+    const pendingCheckBtn  = $("pendingCheckBtn");
+    const pendingResendBtn = $("pendingResendBtn");
     // Stores tab
     const storesTab     = $("storesTab");
     const storesListEl  = $("storesList");
@@ -1913,6 +1950,10 @@
     const finishTransitionBox  = $("finishTransitionBox");
     const finishTransitionText = $("finishTransitionText");
     const finishTransitionBtn  = $("finishTransitionBtn");
+    const signupRequestsBox  = $("signupRequestsBox");
+    const signupRequestsList = $("signupRequestsList");
+    const signupUrlText      = $("signupUrlText");
+    const copySignupUrlBtn   = $("copySignupUrlBtn");
     const tenantModal      = $("tenantModal");
     const tenantForm       = $("tenantForm");
     const tenantModalTitle = $("tenantModalTitle");
@@ -2879,6 +2920,7 @@
 
     function startTenantsListener() {
       if (isPlatformUser()) startPeopleListeners();
+      startSignupRequestsListener();
       if (tenantsUnsub) return;
       tenantsUnsub = db.collection("tenants").onSnapshot(
         (snap) => {
@@ -2900,12 +2942,125 @@
     }
     function stopTenantsListener() {
       if (tenantsUnsub) { tenantsUnsub(); tenantsUnsub = null; }
+      if (requestsUnsub) { requestsUnsub(); requestsUnsub = null; }
+      signupRequests = [];
       peopleUnsubs.forEach((u) => u());
       peopleUnsubs = [];
       ppOwners = [];
       ppPlatform = [];
       tenants = [];
     }
+
+    // ── Sign-up requests (self sign-up from the URL, approved here) ──────
+    let signupRequests = [];
+    let requestsUnsub = null;
+    function signupUrl() { return location.origin + location.pathname + "?eggrafi"; }
+    function startSignupRequestsListener() {
+      if (requestsUnsub) return;
+      requestsUnsub = db.collection("signupRequests").where("status", "==", "pending").onSnapshot(
+        (snap) => {
+          signupRequests = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+            .sort((a, b) => createdMs(a) - createdMs(b));
+          renderSignupRequests();
+        },
+        (err) => {
+          console.error("signup requests listener error:", err.code || err.message);
+          requestsUnsub = null;
+          signupRequests = [];
+          renderSignupRequests(err.code === "permission-denied");
+        }
+      );
+    }
+    function renderSignupRequests(rulesMissing) {
+      signupUrlText.textContent = signupUrl();
+      if (rulesMissing) {
+        signupRequestsList.innerHTML = `<p>Οι κανόνες ασφαλείας για τις αιτήσεις δεν έχουν δημοσιευτεί ακόμα στο Firebase.</p>`;
+        return;
+      }
+      if (signupRequests.length === 0) {
+        signupRequestsList.innerHTML = `<p>Καμία αίτηση σε αναμονή.</p>`;
+        return;
+      }
+      signupRequestsList.innerHTML = signupRequests.map((r) => {
+        const ok = r.emailVerified === true;
+        const when = (r.createdAt && r.createdAt.toDate) ? r.createdAt.toDate().toLocaleString("el-GR", { dateStyle: "short", timeStyle: "short" }) : "";
+        return `
+        <div class="request-row">
+          <div class="store-name">${escapeHtml(r.shopName || "—")}</div>
+          <div class="request-meta">${escapeHtml(r.name || "")}${r.name ? " · " : ""}${escapeHtml(r.email || "")}</div>
+          <div class="request-meta">${ok ? "✅ Email επιβεβαιωμένο" : "⏳ Δεν έχει επιβεβαιώσει ακόμα το email"}${when ? " · " + escapeHtml(when) : ""}</div>
+          <div class="tenant-actions">
+            <button type="button" class="btn btn-primary" data-approve-request="${escapeHtml(r.id)}" ${ok ? "" : "disabled"}>Έγκριση</button>
+            <button type="button" class="btn btn-secondary" data-reject-request="${escapeHtml(r.id)}">Απόρριψη</button>
+          </div>
+        </div>`;
+      }).join("");
+    }
+
+    async function approveSignupRequest(id, btn) {
+      const r = signupRequests.find((x) => x.id === id);
+      if (!r || r.emailVerified !== true) return;
+      if (!confirm(
+        `Έγκριση αίτησης:\n• Επιχείρηση: ${r.shopName}\n• ${r.name ? r.name + " · " : ""}${r.email}\n\n` +
+        `Φτιάχνεται νέος πελάτης «${r.shopName}» και αυτός ο λογαριασμός γίνεται Ιδιοκτήτης του. Συνέχεια;`
+      )) return;
+      btn.disabled = true;
+      try {
+        const me = auth.currentUser ? auth.currentUser.uid : null;
+        const tRef = db.collection("tenants").doc();
+        const batch = db.batch();
+        batch.set(tRef, {
+          name: r.shopName, active: true,
+          createdAt: firebase.firestore.FieldValue.serverTimestamp(), createdBy: me,
+        });
+        batch.update(db.collection("users").doc(id), { role: "owner", tenantId: tRef.id, name: r.name || null });
+        batch.update(db.collection("signupRequests").doc(id), {
+          status: "approved", tenantId: tRef.id,
+          decidedAt: firebase.firestore.FieldValue.serverTimestamp(), decidedBy: me,
+        });
+        await batch.commit();
+        showTenantsNotice(`✅ Εγκρίθηκε: «${escapeHtml(r.shopName)}». Ο ${escapeHtml(r.email)} μπορεί τώρα να μπει ως Ιδιοκτήτης.`);
+      } catch (err) {
+        console.error("approve failed:", err.code || err.message);
+        showTenantsNotice("⚠️ Η έγκριση δεν έγινε: " + escapeHtml(err.code || err.message) + ". Δεν άλλαξε τίποτα.");
+        btn.disabled = false;
+      }
+    }
+
+    async function rejectSignupRequest(id, btn) {
+      const r = signupRequests.find((x) => x.id === id);
+      if (!r) return;
+      if (!confirm(`Απόρριψη της αίτησης «${r.shopName}» (${r.email});\nΟ λογαριασμός δεν θα έχει πρόσβαση.`)) return;
+      btn.disabled = true;
+      try {
+        await db.collection("signupRequests").doc(id).update({
+          status: "rejected",
+          decidedAt: firebase.firestore.FieldValue.serverTimestamp(),
+          decidedBy: auth.currentUser ? auth.currentUser.uid : null,
+        });
+        showTenantsNotice(`Η αίτηση «${escapeHtml(r.shopName)}» απορρίφθηκε.`);
+      } catch (err) {
+        console.error("reject failed:", err.code || err.message);
+        showTenantsNotice("⚠️ Η απόρριψη δεν έγινε: " + escapeHtml(err.code || err.message));
+        btn.disabled = false;
+      }
+    }
+
+    signupRequestsList.addEventListener("click", (e) => {
+      const a = e.target.closest("[data-approve-request]");
+      if (a) { approveSignupRequest(a.dataset.approveRequest, a); return; }
+      const r = e.target.closest("[data-reject-request]");
+      if (r) rejectSignupRequest(r.dataset.rejectRequest, r);
+    });
+
+    copySignupUrlBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(signupUrl());
+        showToast("Το URL αντιγράφηκε");
+      } catch (_) {
+        showToast(signupUrl());
+      }
+    });
 
     function migrationTodo() {
       const me = auth.currentUser ? auth.currentUser.uid : null;
@@ -5189,17 +5344,21 @@
 
     // ── Auth: login / signup form ────────────────────────────────────
     let authMode = "login"; // "login" | "signup"
+    const signupUrlOpened = new URLSearchParams(location.search).has("eggrafi");
     function setAuthMode(m) {
       authMode = m;
       if (m === "login") {
         loginBtn.textContent = "Σύνδεση";
         signupLink.textContent = "Δημιουργία λογαριασμού";
+        authSub.textContent = "Σύνδεση στον λογαριασμό σου";
         loginPasswordEl.autocomplete = "current-password";
       } else {
         loginBtn.textContent = "Εγγραφή";
         signupLink.textContent = "Έχεις λογαριασμό; Σύνδεση";
+        authSub.textContent = "Εγγραφή νέας επιχείρησης";
         loginPasswordEl.autocomplete = "new-password";
       }
+      signupExtra.hidden = (m !== "signup");
       hideAuthMessages();
     }
 
@@ -5236,14 +5395,46 @@
         if (authMode === "login") {
           await auth.signInWithEmailAndPassword(email, pass);
         } else {
-          await auth.createUserWithEmailAndPassword(email, pass);
+          await signUp(email, pass);
         }
       } catch (err) {
+        signupBusy = false;
         showAuthError(translateAuthError(err.code));
       } finally {
         loginBtn.disabled = false;
       }
     });
+
+    // Self sign-up of a new business: account → waiting user doc → request
+    // → confirmation e-mail. A platform admin approves it later.
+    let signupBusy = false;   // keeps the auth listener from signing out the half-made account
+    async function signUp(email, pass) {
+      const shop = signupShop.value.trim();
+      const name = signupName.value.trim();
+      if (!shop) { showAuthError("Γράψε το όνομα της επιχείρησης."); return; }
+      signupBusy = true;
+      const cred = await auth.createUserWithEmailAndPassword(email, pass);
+      const user = cred.user;
+      try {
+        await db.collection("users").doc(user.uid).set({
+          email: user.email, role: null, name: name || null,
+          createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+        });
+        await db.collection("signupRequests").doc(user.uid).set({
+          email: user.email, name, shopName: shop, status: "pending", emailVerified: false,
+          createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+        });
+      } catch (err) {
+        console.error("signup save failed:", err.code || err.message);
+      }
+      try {
+        await user.sendEmailVerification();
+      } catch (err) {
+        console.error("verification e-mail failed:", err.code || err.message);
+      }
+      signupBusy = false;
+      await handleAuthUser(auth.currentUser);
+    }
 
     signupLink.addEventListener("click", () => {
       setAuthMode(authMode === "login" ? "signup" : "login");
@@ -5267,7 +5458,12 @@
     pendingLogoutBtn.addEventListener("click", () => auth.signOut());
 
     // ── Auth: state listener ─────────────────────────────────────────
-    auth.onAuthStateChanged(async (user) => {
+    auth.onAuthStateChanged((user) => {
+      if (signupBusy) return;
+      handleAuthUser(user);
+    });
+
+    async function handleAuthUser(user) {
       if (!user) {
         stopAllListeners();
         userEmailEl.textContent = "";
@@ -5276,7 +5472,7 @@
         mgrQrTabBtn.hidden = true;
         tenantsTabBtn.hidden = true;
         currentUserDoc = null;
-        setAuthMode("login");
+        setAuthMode(signupUrlOpened ? "signup" : "login");
         showOnly(loginView);
         return;
       }
@@ -5345,9 +5541,93 @@
         switchTab("employees");
         await loadAssignedStores(data.storeIds || []);
       } else {
-        showOnly(pendingView);
+        await showPending(user);
+      }
+    }
+
+    // Waiting account (no role yet): confirm the e-mail, then wait for approval
+    async function showPending(user) {
+      showOnly(pendingView);
+      pendingInfo.classList.remove("show");
+      pendingCheckBtn.hidden = true;
+      pendingResendBtn.hidden = true;
+      let req = null;
+      try {
+        const snap = await db.collection("signupRequests").doc(user.uid).get();
+        if (snap.exists) req = snap.data();
+      } catch (err) {
+        console.warn("signup request read failed:", err.code || err.message);
+      }
+      if (!req) {
+        pendingTitle.textContent = "Λογαριασμός σε αναμονή";
+        pendingText.innerHTML = "Ο λογαριασμός σου δημιουργήθηκε αλλά δεν έχει ακόμα δικαιώματα.<br>Επικοινώνησε με τον διαχειριστή για να εγκριθεί.";
+        return;
+      }
+      if (req.status === "rejected") {
+        pendingTitle.textContent = "Η αίτηση δεν εγκρίθηκε";
+        pendingText.textContent = "Για περισσότερα, επικοινώνησε με αυτόν που σου έδωσε το URL εγγραφής.";
+        return;
+      }
+      if (!user.emailVerified) {
+        pendingTitle.textContent = "Επιβεβαίωσε το email σου";
+        pendingText.innerHTML = `Σου στείλαμε email στο <strong>${escapeHtml(user.email || "")}</strong>. ` +
+          `Πάτα τον σύνδεσμο μέσα στο email και μετά πάτα «Το επιβεβαίωσα».<br>` +
+          `Αν δεν το βρίσκεις, κοίτα και στα ανεπιθύμητα (spam).`;
+        pendingCheckBtn.textContent = "Το επιβεβαίωσα";
+        pendingCheckBtn.hidden = false;
+        pendingResendBtn.hidden = false;
+        return;
+      }
+      if (req.emailVerified !== true) {
+        try {
+          await user.getIdToken(true);   // the rules read email_verified from a fresh token
+          await db.collection("signupRequests").doc(user.uid).update({ emailVerified: true });
+        } catch (err) {
+          console.error("mark verified failed:", err.code || err.message);
+        }
+      }
+      pendingTitle.textContent = "Η αίτηση περιμένει έγκριση";
+      pendingText.innerHTML = `Το email σου επιβεβαιώθηκε. Η αίτηση για «<strong>${escapeHtml(req.shopName || "")}</strong>» ` +
+        `στάλθηκε για έγκριση. Μόλις εγκριθεί, μπες ξανά με το email και τον κωδικό σου.`;
+      pendingCheckBtn.textContent = "Έλεγχος ξανά";
+      pendingCheckBtn.hidden = false;
+    }
+
+    pendingCheckBtn.addEventListener("click", async () => {
+      const user = auth.currentUser;
+      if (!user) return;
+      pendingCheckBtn.disabled = true;
+      try {
+        await user.reload();
+        await handleAuthUser(auth.currentUser);
+        if (auth.currentUser && !auth.currentUser.emailVerified && !pendingView.hidden) {
+          pendingInfo.textContent = "Δεν έχει επιβεβαιωθεί ακόμα. Πάτα πρώτα τον σύνδεσμο στο email.";
+          pendingInfo.classList.add("show");
+        }
+      } finally {
+        pendingCheckBtn.disabled = false;
       }
     });
+
+    pendingResendBtn.addEventListener("click", async () => {
+      const user = auth.currentUser;
+      if (!user) return;
+      pendingResendBtn.disabled = true;
+      try {
+        await user.sendEmailVerification();
+        pendingInfo.textContent = "Το email στάλθηκε ξανά.";
+      } catch (err) {
+        pendingInfo.textContent = err.code === "auth/too-many-requests"
+          ? "Στάλθηκαν πολλά email. Περίμενε λίγα λεπτά και δοκίμασε ξανά."
+          : "Δεν στάλθηκε: " + (err.code || err.message);
+      } finally {
+        pendingInfo.classList.add("show");
+        pendingResendBtn.disabled = false;
+      }
+    });
+
+    // The sign-up URL (…/?eggrafi) opens the form straight in sign-up mode
+    if (signupUrlOpened) setAuthMode("signup");
   </script>
 </body>
 </html>
