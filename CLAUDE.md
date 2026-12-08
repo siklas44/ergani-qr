@@ -177,6 +177,11 @@ weekTicks: {
 - Ώρες: 16px παντού (αλλιώς zoom στο iPhone). «Ρεπό»: 44px σε κινητά/οθόνες αφής.
 - Το `readWeekGrid` διαβάζει μόνο `data-day`/`data-field` → η μορφή δεδομένων δεν αλλάζει.
 
+## Ματάκι κωδικού (show/hide)
+- Κάθε πεδίο `type="password"` μπαίνει σε `.pwd-wrap` με κουμπί `.pwd-eye data-target="<id>"` (44×44).
+  Ο κώδικας τα βρίσκει όλα αυτόματα· `hideAllPasswords()` τα ξανακρύβει (καλείται στο submit σύνδεσης).
+- 2026-12-07, Φώτης: «ματάκι για να βλέπω τον κωδικό που γράφω». Γιατί: λάθη πληκτρολόγησης στο κινητό.
+
 ## Ergani import format (Excel paste)
 Tab-separated rows with schedule string in one column:
 ```
