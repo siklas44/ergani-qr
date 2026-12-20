@@ -4172,6 +4172,14 @@
       }
 
       const erg = parseErganiQR(text);
+      // Only Εργάνη cards (Fotis, 2026-12-20: «αν δεν είναι του Εργάνη… απορρίπτεται»):
+      // any other QR (ad, menu, link) used to become an employee «(άγνωστο)».
+      if (!erg) {
+        if (scanReported.has("other|" + text)) return;
+        scanReported.add("other|" + text);
+        scanLogPush("error", "❌ Δεν είναι κάρτα Εργάνης — δεν προστέθηκε");
+        return;
+      }
       let name;
       if (erg && (erg.ln || erg.nm)) {
         name = `${erg.ln || ""} ${erg.nm || ""}`.trim();
