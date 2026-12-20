@@ -72,20 +72,25 @@
     startedAt = performance.now();
   }
 
+  let frameNo = 0, lastText = null;
   function tick() {
     if (!stream) return;
     if (v.readyState >= v.HAVE_CURRENT_DATA && v.videoWidth) {
-      const vw = v.videoWidth, vh = v.videoHeight, side = Math.min(vw, vh), out = Math.min(side, SCAN_DECODE_PX);
-      if (c.width !== out) { c.width = out; c.height = out; ctx = null; }
+      const vw = v.videoWidth, vh = v.videoHeight;
+      const whole = (frameNo++ % 2) === 1, side = Math.min(vw, vh);
+      const scale = whole ? Math.min(1, SCAN_DECODE_PX / Math.max(vw, vh)) : Math.min(1, SCAN_DECODE_PX / side);
+      const sw = whole ? vw : side, sh = whole ? vh : side;
+      const ow = Math.round(sw * scale), oh = Math.round(sh * scale);
+      if (c.width !== ow || c.height !== oh) { c.width = ow; c.height = oh; ctx = null; }
       if (!ctx) ctx = c.getContext("2d", { willReadFrequently: true });
       const t0 = performance.now();
-      ctx.drawImage(v, (vw - side) / 2, (vh - side) / 2, side, side, 0, 0, out, out);
-      const code = jsQR(ctx.getImageData(0, 0, out, out).data, out, out, { inversionAttempts: "dontInvert" });
+      ctx.drawImage(v, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, ow, oh);
+      const code = jsQR(ctx.getImageData(0, 0, ow, oh).data, ow, oh, { inversionAttempts: "dontInvert" });
       decodeMs += performance.now() - t0; frames++;
       if (frames % 10 === 0) {
         statusEl.textContent = `Κάμερα ${vw}×${vh} · ${Math.round(decodeMs / frames)} ms ανά προσπάθεια`;
       }
-      if (code && code.data) onDecoded(code.data);
+      if (code && code.data) { if (code.data === lastText) onDecoded(code.data); lastText = code.data; }
     }
     setTimeout(tick, SCAN_GAP_MS);
   }
