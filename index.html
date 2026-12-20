@@ -4089,6 +4089,9 @@
     const scanVideo  = $("scanVideo");
     const scanCanvas = $("scanCanvas");
     const recentScans = new Map(); // code → expiry timestamp
+    // People already reported («υπάρχει ήδη») in this scanner session: say it once,
+    // not again every 3 s while the card stays in front of the camera.
+    const scanReported = new Set();
 
     function parseErganiQR(text) {
       if (!text || !text.startsWith("erg|")) return null;
@@ -4185,7 +4188,10 @@
       const hasName = !!(erg && (erg.ln || erg.nm));
       const existing = employees.find((e) => e.code === text ||
         (hasName && (nk(e.name || "") === nameKey || nameOf(e.code) === nameKey)));
+      const reportKey = hasName ? "name|" + nameKey : text;
       if (existing) {
+        if (scanReported.has(reportKey)) return;
+        scanReported.add(reportKey);
         if (existing.archived === true) {
           scanLogPush("skip", `⏭️ ${existing.name || name} — υπάρχει στο Αρχείο (επαναφορά χειροκίνητα από το tab 📦 Αρχείο)`);
         } else {
@@ -4200,6 +4206,8 @@
         // archived). Includes archived (no archived filter).
         let dupSnap = await empCol.where("code", "==", text).limit(1).get();
         if (!dupSnap.empty) {
+          if (scanReported.has(reportKey)) return;
+          scanReported.add(reportKey);
           const found = dupSnap.docs[0].data();
           if (found.archived === true) {
             scanLogPush("skip", `⏭️ ${found.name || name} — υπάρχει στο Αρχείο (επαναφορά χειροκίνητα από το tab 📦 Αρχείο)`);
@@ -4225,6 +4233,7 @@
           });
           created = true;
         });
+        scanReported.add(reportKey); // just added or already there: don't report it again
         if (created) scanLogPush("added", `✅  ${name}`);
         else         scanLogPush("skip",  `⏭️ ${name} — υπάρχει ήδη`);
       } catch (err) {
@@ -4309,6 +4318,7 @@
       if (scanMode !== "managerQR" && !currentStoreId) { showToast("Διάλεξε πρώτα κατάστημα"); return; }
       scanLogEl.innerHTML = "";
       recentScans.clear();
+      scanReported.clear();
       scanModal.classList.add("open");
 
       // Pick decoder: native BarcodeDetector (Chrome/Android) or jsQR fallback
