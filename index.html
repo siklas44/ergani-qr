@@ -12,8 +12,10 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Εργάνη QR" />
-  <script src="lib/qrcode-gen.js"></script>
-  <script src="lib/jsQR.js"></script>
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
+  <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin />
+  <!-- QR generator: not needed for the first screen. jsQR (250 KB) is loaded only when scanning. -->
+  <script src="lib/qrcode-gen.js" defer></script>
   <!-- Firebase SDK (compat) -->
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
@@ -175,6 +177,15 @@
     .employee-name {
       font-weight: 600;
       font-size: 1rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .employee-nick {
+      font-size: 0.9rem;
+      color: var(--primary);
+      font-weight: 500;
+      margin-top: 2px;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -520,10 +531,17 @@
       position: sticky;
       top: 0;
       z-index: 9;
+      /* Many tabs on a phone: scroll inside the bar instead of widening the page */
+      overflow-x: auto;
+      scrollbar-width: none;
+      -webkit-overflow-scrolling: touch;
     }
+    .tabs::-webkit-scrollbar { display: none; }
     .tab-btn {
-      flex: 1;
-      padding: 14px 8px;
+      flex: 1 0 auto;
+      min-height: 44px;
+      white-space: nowrap;
+      padding: 14px 12px;
       background: transparent;
       border: none;
       border-bottom: 3px solid transparent;
@@ -536,6 +554,18 @@
     .tab-btn.active {
       color: var(--primary);
       border-bottom-color: var(--primary);
+    }
+    .tab-ico { margin-right: 4px; }
+    /* Phones: all tabs fit on screen — icon on top, short label below */
+    @media (max-width: 480px) {
+      .tab-btn {
+        flex: 1 1 0;
+        min-width: 60px;
+        padding: 6px 2px 8px;
+        font-size: 0.72rem;
+        line-height: 1.2;
+      }
+      .tab-ico { display: block; margin: 0 0 2px; font-size: 1.3rem; }
     }
 
     /* ── Tenants (client list) ───────────────────────────── */
@@ -1275,12 +1305,12 @@
     </header>
 
     <nav class="tabs">
-      <button class="tab-btn" data-tab="tenants" id="tenantsTabBtn" hidden>🏢 Πελάτες</button>
-      <button class="tab-btn active" data-tab="stores">🏪 Καταστήματα</button>
-      <button class="tab-btn" data-tab="employees">👷 Εργαζόμενοι</button>
-      <button class="tab-btn" data-tab="all" id="allTabBtn" hidden>📋 Όλοι</button>
-      <button class="tab-btn" data-tab="users" id="usersTabBtn" hidden>👥 Χρήστες</button>
-      <button class="tab-btn" data-tab="mgrqr" id="mgrQrTabBtn" hidden>📱 QR Υπευθύνου</button>
+      <button class="tab-btn" data-tab="tenants" id="tenantsTabBtn" hidden><span class="tab-ico">🏢</span>Πελάτες</button>
+      <button class="tab-btn active" data-tab="stores"><span class="tab-ico">🏪</span>Καταστήματα</button>
+      <button class="tab-btn" data-tab="employees"><span class="tab-ico">👷</span>Εργαζόμενοι</button>
+      <button class="tab-btn" data-tab="all" id="allTabBtn" hidden><span class="tab-ico">📋</span>Όλοι</button>
+      <button class="tab-btn" data-tab="users" id="usersTabBtn" hidden><span class="tab-ico">👥</span>Χρήστες</button>
+      <button class="tab-btn" data-tab="mgrqr" id="mgrQrTabBtn" hidden><span class="tab-ico">📱</span>QR Υπευθύνου</button>
     </nav>
 
     <main>
@@ -1366,6 +1396,7 @@
       <div class="emp-detail-header">
         <div class="avatar" id="detAvatar"></div>
         <h2 id="detName"></h2>
+        <div id="detNick" class="employee-nick" style="font-size:1rem;" hidden></div>
         <div id="detStore" style="color: var(--muted); font-size: 0.88rem; margin-top: 4px;"></div>
       </div>
       <div class="emp-detail-section">
@@ -1494,6 +1525,11 @@
         <div class="form-group">
           <label for="name">Ονοματεπώνυμο</label>
           <input type="text" id="name" required maxlength="100" autocomplete="off" />
+        </div>
+        <div class="form-group">
+          <label for="nickname">Χαϊδευτικό (προαιρετικό)</label>
+          <input type="text" id="nickname" maxlength="40" autocomplete="off" placeholder="π.χ. Σπύρος" />
+          <div class="hint" style="margin-top:6px;">Φαίνεται κάτω από το όνομα και βρίσκεται στην αναζήτηση.</div>
         </div>
         <div class="form-group">
           <label for="code">Κωδικός QR (Εργάνη)</label>
@@ -1820,11 +1856,13 @@
     const cancelBtn     = $("cancelBtn");
     const nameInput     = $("name");
     const codeInput     = $("code");
+    const nicknameInput = $("nickname");
     const empModalTitle = $("empModalTitle");
     const weekGridEl    = $("weekGrid");
     const empDetailModal = $("empDetailModal");
     const detAvatar     = $("detAvatar");
     const detName       = $("detName");
+    const detNick       = $("detNick");
     const detStore      = $("detStore");
     const detSchedule   = $("detSchedule");
     const detCode       = $("detCode");
@@ -2049,6 +2087,14 @@
       return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
     }
 
+    // Search ignores case and Greek accents ("σπυρος" finds «Σπύρος»)
+    function searchKey(s) {
+      return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    }
+    function empMatches(e, q) {
+      return searchKey(e.name).includes(q) || searchKey(e.nickname).includes(q) ||
+        (e.code || "").toLowerCase().includes(q);
+    }
     function escapeHtml(s) {
       return s.replace(/[&<>"']/g, (c) => ({
         "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -2117,7 +2163,7 @@
     // ── Render: employees list (current store) ───────────────────────
     function renderEmployees() {
       if (showArchive) { renderArchivedEmployees(); return; }
-      const q = searchEl.value.trim().toLowerCase();
+      const q = searchKey(searchEl.value.trim());
       const todayKey = todayDayKey();
       const tickedToday = (e) => {
         const t = getActiveWeekTicks(e);
@@ -2151,7 +2197,7 @@
       activeEmployees.forEach((e) => { if (!seen.has(e.id)) ordered.push(e); });
       window._frozenEmpOrder.ids = ordered.map((e) => e.id);
       const filtered = q
-        ? ordered.filter((e) => (e.name || "").toLowerCase().includes(q) || (e.code || "").toLowerCase().includes(q))
+        ? ordered.filter((e) => empMatches(e, q))
         : ordered;
 
       if (!currentStoreId) {
@@ -2166,7 +2212,7 @@
         listEl.innerHTML = `
           <div class="empty">
             <p>${employees.length === 0
-              ? "Δεν υπάρχουν εργαζόμενοι.<br>Πάτησε «+ Προσθήκη» για να ξεκινήσεις."
+              ? "Δεν υπάρχουν εργαζόμενοι ακόμα.<br>Πάτησε «📷 Σάρωση QR» για να προσθέσεις."
               : "Δεν βρέθηκαν αποτελέσματα."}</p>
           </div>`;
         return;
@@ -2188,7 +2234,7 @@
             <div class="avatar">${escapeHtml(initials(e.name || "?"))}</div>
             <div class="employee-info">
               <div class="employee-name">${escapeHtml(e.name || "")}</div>
-              <div class="employee-code">${escapeHtml(e.code || "")}</div>
+              ${e.nickname ? `<div class="employee-nick">«${escapeHtml(e.nickname)}»</div>` : ""}
             </div>
             <button class="icon-btn" data-qr-emp="${e.id}" aria-label="Εμφάνιση QR">📱</button>
           </div>
@@ -2259,9 +2305,11 @@
             firstSnap = false;
             // A store setting (e.g. showSchedule) may have changed: redraw the list
             renderEmployees();
-            // Refresh all-employees listener whenever stores change (admin)
-            const role = uiRole();
-            if (role === "admin") startAllEmployeesListener();
+            // «Όλοι» listens to every store: restart it only if it is running and
+            // the list of stores really changed (not on every store edit)
+            if (allEmployeesWanted && uiRole() === "admin" && allStoresKey() !== allEmpStoresKey) {
+              startAllEmployeesListener();
+            }
           },
           (err) => {
             console.error("stores listener error:", err);
@@ -2345,6 +2393,7 @@
       if (employeesUnsub) { employeesUnsub(); employeesUnsub = null; }
       stopUsersListener();
       stopAllEmployeesListener();
+      allEmployeesWanted = false;
       stopTenantsListener();
       stores = [];
       employees = [];
@@ -2418,13 +2467,15 @@
     }
 
     // ── CRUD: employees (per current store) ──────────────────────────
-    async function saveEmployee(name, code, schedule, alarmHours) {
+    async function saveEmployee(name, code, schedule, alarmHours, nickname) {
+      nickname = (nickname || "").trim();
       if (!currentStoreId) { showToast("Διάλεξε πρώτα κατάστημα"); return; }
       const empCol = db.collection("stores").doc(currentStoreId).collection("employees");
       try {
         if (editingEmployeeId) {
           await empCol.doc(editingEmployeeId).update({
             name: name.trim(),
+            nickname: nickname || firebase.firestore.FieldValue.delete(),
             code: code.trim(),
             schedule: schedule || null,
             alarmHours: validAlarmHours(alarmHours),
@@ -2450,6 +2501,7 @@
             if (snap.exists) return;
             tx.set(ref, {
               name: name.trim(),
+              ...(nickname ? { nickname } : {}),
               code: codeTrim,
               schedule: schedule || null,
               alarmHours: validAlarmHours(alarmHours),
@@ -2683,6 +2735,7 @@
     }
 
     function openSchedImportModal() {
+      ensureAllEmployeesListener();  // the import matches names across all stores
       schedImportText.value = "";
       schedImportFile.value = "";
       previewScheduleImport();
@@ -2694,10 +2747,25 @@
     // ── All employees view (admin only) ──────────────────────────────
     let allStoreEmpUnsubs = []; // unsubscribe callbacks per store
     let allEmployees = [];       // [{id, storeId, storeName, ...}]
+    // Started only when needed («Όλοι» tab or schedule import), not at login:
+    // one live connection per store slowed down the first screen.
+    let allEmployeesWanted = false;
+    let allEmpStoresKey = "";
+    let allEmpLoaded = new Set();   // stores whose employees have arrived
+    function allStoresKey() {
+      return (stores || []).map((s) => s.id + ":" + (s.name || "")).join("|");
+    }
+    function ensureAllEmployeesListener() {
+      if (uiRole() !== "admin") return;
+      allEmployeesWanted = true;
+      if (allEmpStoresKey !== allStoresKey() || !allStoreEmpUnsubs.length) startAllEmployeesListener();
+    }
 
     function startAllEmployeesListener() {
       // Stop any existing listeners first
       stopAllEmployeesListener();
+      allEmpStoresKey = allStoresKey();
+      allEmpLoaded = new Set();
       if (!stores || stores.length === 0) {
         // Wait until stores arrive (admin path always starts stores listener first)
         return;
@@ -2709,6 +2777,7 @@
           .onSnapshot(
             (snap) => {
               // Replace this store's slice
+              allEmpLoaded.add(store.id);
               allEmployees = allEmployees.filter((e) => e.storeId !== store.id);
               snap.docs.forEach((d) => {
                 allEmployees.push({
@@ -2729,15 +2798,13 @@
       allStoreEmpUnsubs.forEach((u) => { try { u(); } catch (e) {} });
       allStoreEmpUnsubs = [];
       allEmployees = [];
+      allEmpStoresKey = "";
     }
 
     function renderAllEmployees() {
-      const q = (allSearchEl.value || "").trim().toLowerCase();
+      const q = searchKey((allSearchEl.value || "").trim());
       const filtered = q
-        ? allEmployees.filter((e) =>
-            (e.name || "").toLowerCase().includes(q) ||
-            (e.code || "").toLowerCase().includes(q) ||
-            (e.storeName || "").toLowerCase().includes(q))
+        ? allEmployees.filter((e) => empMatches(e, q) || searchKey(e.storeName).includes(q))
         : allEmployees;
 
       // Sort: by store name, then employee name
@@ -2748,7 +2815,8 @@
       });
 
       if (filtered.length === 0) {
-        allListEl.innerHTML = `<div class="empty"><p>Δεν υπάρχουν εργαζόμενοι.</p></div>`;
+        const loading = allStoreEmpUnsubs.length > 0 && allEmpLoaded.size < allStoreEmpUnsubs.length;
+        allListEl.innerHTML = `<div class="empty"><p>${loading ? "Φόρτωση..." : "Δεν υπάρχουν εργαζόμενοι."}</p></div>`;
         return;
       }
 
@@ -2773,7 +2841,7 @@
             <div class="avatar">${escapeHtml(initials(e.name || "?"))}</div>
             <div class="employee-info">
               <div class="employee-name">${escapeHtml(e.name || "")}</div>
-              <div class="employee-code">${escapeHtml(e.code || "")}</div>
+              ${e.nickname ? `<div class="employee-nick">«${escapeHtml(e.nickname)}»</div>` : ""}
             </div>
           </div>
           <div class="employee-ticks">${tickBoxes}</div>
@@ -3892,9 +3960,10 @@
       // Buttons inside employees tab
       // Admin: all buttons. Others: based on permissions.
       scanBtn.hidden = !(isAdminRole || perms.scanQR);
-      addBtn.hidden  = !(isAdminRole || perms.addEmployees);
-      // import is hidden for non-admins regardless
-      importBtn.hidden = !isAdminRole;
+      // Manual add + bulk import stay hidden (decided 2026-05: employees come in by
+      // scanning). They used to show up here greyed out and unusable.
+      addBtn.hidden = true;
+      importBtn.hidden = true;
     }
 
     // Per-employee row buttons: rebuilt by renderEmployees, so just gate via CSS
@@ -4190,6 +4259,23 @@
       scanRafId = requestAnimationFrame(scanTickJsQR);
     }
 
+    // jsQR is big (250 KB) and only needed where the browser can't read QR codes
+    // itself (e.g. iPhone): load it on first scan, not at startup.
+    let jsQRPromise = null;
+    function loadJsQR() {
+      if (typeof jsQR !== "undefined") return Promise.resolve();
+      if (!jsQRPromise) {
+        jsQRPromise = new Promise((resolve) => {
+          const sc = document.createElement("script");
+          sc.src = "lib/jsQR.js";
+          sc.onload = () => resolve();
+          sc.onerror = () => { jsQRPromise = null; resolve(); };
+          document.head.appendChild(sc);
+        });
+      }
+      return jsQRPromise;
+    }
+
     async function openScanModal() {
       if (scanMode !== "managerQR" && !currentStoreId) { showToast("Διάλεξε πρώτα κατάστημα"); return; }
       scanLogEl.innerHTML = "";
@@ -4207,8 +4293,10 @@
           }
         } catch (e) {}
       }
-      if (!decoder && typeof jsQR !== "undefined") {
-        decoder = "jsqr";
+      if (!decoder) {
+        scanStatusEl.textContent = "Φόρτωση σαρωτή...";
+        await loadJsQR();
+        if (typeof jsQR !== "undefined") decoder = "jsqr";
       }
       if (!decoder) {
         scanStatusEl.textContent = "❌ Ο browser σου δεν υποστηρίζει QR scanning και η εξωτερική βιβλιοθήκη δεν φορτώθηκε. Δοκίμασε Chrome σε Android.";
@@ -4302,6 +4390,7 @@
         const e = employees.find((x) => x.id === empId);
         if (e) {
           nameInput.value = e.name || "";
+          nicknameInput.value = e.nickname || "";
           codeInput.value = e.code || "";
           alarmHoursInput.value = String(validAlarmHours(e.alarmHours)); // missing = 0
           // Load existing structured schedule (object) or treat string as empty grid
@@ -4853,6 +4942,8 @@
       detailEmpId = empId;
       detAvatar.textContent = initials(e.name || "?");
       detName.textContent = e.name || "(χωρίς όνομα)";
+      detNick.textContent = e.nickname ? "«" + e.nickname + "»" : "";
+      detNick.hidden = !e.nickname;
       const store = stores.find((s) => s.id === currentStoreId);
       detStore.textContent = store ? ("🏪 " + store.name) : "";
       detSchedule.innerHTML = renderScheduleForDetail(e.schedule);
@@ -4886,6 +4977,7 @@
       tenantsTab.hidden   = (name !== "tenants");
       if (name === "mgrqr") renderMgrQrTab();
       if (name === "tenants") renderTenants();
+      if (name === "all") { ensureAllEmployeesListener(); renderAllEmployees(); }
       if (name === "employees") {
         // Re-freeze order when entering employees tab (so tick-floats settle on next visit)
         window._frozenEmpOrder = null;
@@ -5036,7 +5128,7 @@
       // Only save schedule if at least one day has hours
       const finalSchedule = scheduleHasContent(schedule) ? schedule : null;
       const alarmHours = validAlarmHours(Number(alarmHoursInput.value));
-      await saveEmployee(name, code, finalSchedule, alarmHours);
+      await saveEmployee(name, code, finalSchedule, alarmHours, nicknameInput.value);
       closeAddModal();
     });
 
@@ -5322,6 +5414,9 @@
       }
 
       currentUserDoc = data;
+      // Phones without a built-in QR reader (iPhone): fetch the scanner quietly
+      // once the first screen is up, so «Σάρωση» opens without waiting.
+      if (!("BarcodeDetector" in window)) setTimeout(loadJsQR, 3000);
       if (data.role === "admin" || data.role === "owner") {
         applyPermissions("admin", {});
         applyEmployeePermissions("admin", {});
