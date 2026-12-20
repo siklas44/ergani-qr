@@ -4176,11 +4176,15 @@
       // Fast in-memory check (matches both active and archived docs).
       // Archived employees are NEVER auto-restored here — the user uses the
       // 📦 Αρχείο tab manually.
-      // Same person = same ΑΦΜ (afm). Ergani issues a new card (new `id` part)
-      // for the same person, so comparing the whole QR text let duplicates in.
-      const afm = erg && erg.afm ? String(erg.afm).trim() : "";
-      const afmOf = (code) => { const p = parseErganiQR(code); return p && p.afm ? String(p.afm).trim() : ""; };
-      const existing = employees.find((e) => e.code === text || (afm && (e.afm === afm || afmOf(e.code) === afm)));
+      // Same person = same name (Fotis, 2026-12-20: «αν από πίσω χρειάζεται κάτι να
+      // διαβάσει είναι το όνομα»). Comparing the whole QR text let the same person in
+      // several times: other card, or a frame the decoder misread in another part.
+      const nk = (v) => searchKey(v).replace(/\s+/g, " ").trim();
+      const nameKey = nk(name);
+      const nameOf = (code) => { const p = parseErganiQR(code); return p && (p.ln || p.nm) ? nk(`${p.ln || ""} ${p.nm || ""}`) : ""; };
+      const hasName = !!(erg && (erg.ln || erg.nm));
+      const existing = employees.find((e) => e.code === text ||
+        (hasName && (nk(e.name || "") === nameKey || nameOf(e.code) === nameKey)));
       if (existing) {
         if (existing.archived === true) {
           scanLogPush("skip", `⏭️ ${existing.name || name} — υπάρχει στο Αρχείο (επαναφορά χειροκίνητα από το tab 📦 Αρχείο)`);
@@ -4195,7 +4199,6 @@
         // in-memory snapshot has not yet picked up an existing doc (active or
         // archived). Includes archived (no archived filter).
         let dupSnap = await empCol.where("code", "==", text).limit(1).get();
-        if (dupSnap.empty && afm) dupSnap = await empCol.where("afm", "==", afm).limit(1).get();
         if (!dupSnap.empty) {
           const found = dupSnap.docs[0].data();
           if (found.archived === true) {
@@ -4206,9 +4209,9 @@
           return;
         }
         // Deterministic doc id + transaction: two concurrent scans of the same
-        // person (same ΑΦΜ, or same code when there is no ΑΦΜ) collapse to one
-        // document at the database level.
-        const ref = empCol.doc(await idFromCode(afm ? "afm|" + afm : text));
+        // person (same name, or same code when the QR has no name) collapse to
+        // one document at the database level.
+        const ref = empCol.doc(await idFromCode(hasName ? "name|" + nameKey : text));
         let created = false;
         await db.runTransaction(async (tx) => {
           const snap = await tx.get(ref);
@@ -4216,7 +4219,6 @@
           tx.set(ref, {
             name,
             code: text,
-            ...(afm ? { afm } : {}),
             archived: false,
             createdAt: firebase.firestore.FieldValue.serverTimestamp(),
             createdBy: auth.currentUser ? auth.currentUser.uid : null,
@@ -4256,20 +4258,31 @@
     const SCAN_DECODE_PX = 720;
     const SCAN_GAP_MS = 60;
     let scanCtx = null;
+    let scanFrameNo = 0;
+    let scanLastText = null; // accept a code only when two decodes in a row agree:
+                             // a blurry frame can decode "successfully" into a wrong text
     function scanTickJsQR() {
       if (!scanStream) return;
       if (scanVideo.readyState >= scanVideo.HAVE_CURRENT_DATA) {
         const vw = scanVideo.videoWidth;
         const vh = scanVideo.videoHeight;
         if (vw && vh) {
+          // Even frames: centre square (what the preview shows). Odd frames: the
+          // whole picture, scaled down, for a QR held off-centre.
+          const whole = (scanFrameNo++ % 2) === 1;
           const side = Math.min(vw, vh);
-          const out = Math.min(side, SCAN_DECODE_PX);
-          if (scanCanvas.width !== out) { scanCanvas.width = out; scanCanvas.height = out; scanCtx = null; }
+          const scale = whole ? Math.min(1, SCAN_DECODE_PX / Math.max(vw, vh)) : Math.min(1, SCAN_DECODE_PX / side);
+          const sw = whole ? vw : side, sh = whole ? vh : side;
+          const ow = Math.round(sw * scale), oh = Math.round(sh * scale);
+          if (scanCanvas.width !== ow || scanCanvas.height !== oh) { scanCanvas.width = ow; scanCanvas.height = oh; scanCtx = null; }
           if (!scanCtx) scanCtx = scanCanvas.getContext("2d", { willReadFrequently: true });
-          scanCtx.drawImage(scanVideo, (vw - side) / 2, (vh - side) / 2, side, side, 0, 0, out, out);
-          const img = scanCtx.getImageData(0, 0, out, out);
-          const code = jsQR(img.data, out, out, { inversionAttempts: "dontInvert" });
-          if (code && code.data) onScanDecoded(code.data);
+          scanCtx.drawImage(scanVideo, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, ow, oh);
+          const img = scanCtx.getImageData(0, 0, ow, oh);
+          const code = jsQR(img.data, ow, oh, { inversionAttempts: "dontInvert" });
+          if (code && code.data) {
+            if (code.data === scanLastText) onScanDecoded(code.data);
+            scanLastText = code.data;
+          }
         }
       }
       scanRafId = setTimeout(scanTickJsQR, SCAN_GAP_MS);
