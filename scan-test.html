@@ -55,10 +55,17 @@
     const set = byName.get(name) || new Set(); set.add(text); byName.set(name, set);
     const li = document.createElement("li");
     li.textContent = `✅ ${name} — σε ${secs}″ από την έναρξη`;
+    // Which parts of the QR exist / differ (names of parts only, never their values)
+    const keys = erg ? Object.keys(erg) : [];
+    const info = document.createElement("small");
+    info.textContent = "Κομμάτια: " + (keys.join(", ") || "—");
+    li.appendChild(document.createElement("br")); li.appendChild(info);
     if (set.size > 1) {
       li.className = "same";
+      const first = parseErganiQR([...set][0]) || {};
+      const diff = [...new Set([...Object.keys(first), ...keys])].filter((k) => first[k] !== (erg || {})[k]);
       const s = document.createElement("small");
-      s.textContent = ` · ΠΡΟΣΟΧΗ: ${set.size}η διαφορετική κάρτα με το ίδιο όνομα`;
+      s.textContent = `ΠΡΟΣΟΧΗ: ${set.size}η διαφορετική κάρτα με το ίδιο όνομα · διαφέρει: ${diff.join(", ") || "τίποτα"}`;
       li.appendChild(document.createElement("br")); li.appendChild(s);
     }
     logEl.insertBefore(li, logEl.firstChild);
