@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex" />
+<title>Δοκιμή σάρωσης</title>
+<!-- Test page only: same camera/decode settings as index.html (scanTickJsQR).
+     Touches no database: nothing is saved anywhere. -->
+<style>
+  body { font-family: -apple-system, system-ui, sans-serif; margin: 0; padding: 16px; background: #f3f4f6; color: #111; }
+  h1 { font-size: 1.2rem; margin: 0 0 4px; }
+  p { margin: 4px 0 12px; color: #555; font-size: 0.95rem; }
+  #box { width: 100%; max-width: 360px; aspect-ratio: 1/1; margin: 0 auto; background: #000; border-radius: 12px; overflow: hidden; }
+  video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  #status { text-align: center; margin: 10px 0; font-size: 0.95rem; }
+  button { display: block; width: 100%; max-width: 360px; margin: 12px auto; min-height: 48px; font-size: 1.05rem;
+           border: 0; border-radius: 10px; background: #2563eb; color: #fff; }
+  ul { list-style: none; padding: 0; max-width: 360px; margin: 0 auto; }
+  li { background: #fff; border-radius: 8px; padding: 10px; margin-bottom: 6px; font-size: 1rem; }
+  .same { background: #fef3c7; }
+  small { color: #555; }
+</style>
+</head>
+<body>
+<h1>Δοκιμή σάρωσης (δεν αποθηκεύει τίποτα)</h1>
+<p>Στρέψε την κάμερα σε κάρτες Εργάνης. Εδώ δεν μπαίνει κανείς στη λίστα· μόνο δείχνει τι διάβασε και πόσο γρήγορα.</p>
+<div id="box"><video id="v" playsinline muted autoplay></video></div>
+<div id="status">Πάτα «Έναρξη»</div>
+<button id="start">Έναρξη κάμερας</button>
+<ul id="log"></ul>
+<canvas id="c" hidden></canvas>
+<script src="lib/jsQR.js"></script>
+<script>
+  const v = document.getElementById("v"), c = document.getElementById("c");
+  const statusEl = document.getElementById("status"), logEl = document.getElementById("log");
+  const SCAN_DECODE_PX = 720, SCAN_GAP_MS = 60;
+  let stream = null, ctx = null, startedAt = 0, frames = 0, decodeMs = 0;
+  const seen = new Map();      // full QR text → name
+  const byName = new Map();    // name → set of QR texts
+
+  function parseErganiQR(text) {
+    if (!text || !text.startsWith("erg|")) return null;
+    const out = {};
+    text.slice(4).split(";").forEach((p) => { const i = p.indexOf(":"); if (i >= 0) out[p.slice(0, i)] = p.slice(i + 1); });
+    return out;
+  }
+
+  function onDecoded(text) {
+    if (seen.has(text)) return;
+    const erg = parseErganiQR(text);
+    const name = erg && (erg.ln || erg.nm) ? `${erg.ln || ""} ${erg.nm || ""}`.trim() : "(όχι κάρτα Εργάνης)";
+    seen.set(text, name);
+    const secs = ((performance.now() - startedAt) / 1000).toFixed(1);
+    const set = byName.get(name) || new Set(); set.add(text); byName.set(name, set);
+    const li = document.createElement("li");
+    li.textContent = `✅ ${name} — σε ${secs}″ από την έναρξη`;
+    if (set.size > 1) {
+      li.className = "same";
+      const s = document.createElement("small");
+      s.textContent = ` · ΠΡΟΣΟΧΗ: ${set.size}η διαφορετική κάρτα με το ίδιο όνομα`;
+      li.appendChild(document.createElement("br")); li.appendChild(s);
+    }
+    logEl.insertBefore(li, logEl.firstChild);
+    startedAt = performance.now();
+  }
+
+  function tick() {
+    if (!stream) return;
+    if (v.readyState >= v.HAVE_CURRENT_DATA && v.videoWidth) {
+      const vw = v.videoWidth, vh = v.videoHeight, side = Math.min(vw, vh), out = Math.min(side, SCAN_DECODE_PX);
+      if (c.width !== out) { c.width = out; c.height = out; ctx = null; }
+      if (!ctx) ctx = c.getContext("2d", { willReadFrequently: true });
+      const t0 = performance.now();
+      ctx.drawImage(v, (vw - side) / 2, (vh - side) / 2, side, side, 0, 0, out, out);
+      const code = jsQR(ctx.getImageData(0, 0, out, out).data, out, out, { inversionAttempts: "dontInvert" });
+      decodeMs += performance.now() - t0; frames++;
+      if (frames % 10 === 0) {
+        statusEl.textContent = `Κάμερα ${vw}×${vh} · ${Math.round(decodeMs / frames)} ms ανά προσπάθεια`;
+      }
+      if (code && code.data) onDecoded(code.data);
+    }
+    setTimeout(tick, SCAN_GAP_MS);
+  }
+
+  document.getElementById("start").addEventListener("click", async () => {
+    if (stream) return;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false,
+      });
+      try {
+        const t = stream.getVideoTracks()[0], caps = t.getCapabilities ? t.getCapabilities() : {};
+        if (caps.focusMode && caps.focusMode.includes("continuous")) await t.applyConstraints({ advanced: [{ focusMode: "continuous" }] });
+      } catch (e) {}
+      v.srcObject = stream; await v.play();
+      statusEl.textContent = "Στόχευσε QR"; startedAt = performance.now(); tick();
+    } catch (err) {
+      statusEl.textContent = "Δεν ξεκίνησε η κάμερα: " + (err.message || err.name);
+    }
+  });
+</script>
+</body>
+</html>
