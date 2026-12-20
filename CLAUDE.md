@@ -70,7 +70,7 @@ Multi-store, role-based (admin / manager / cashier).
   tenantId?, name, address?, showSchedule?: boolean, ntfyTopic?: string|null, createdAt, createdBy
 
 /stores/{storeId}/employees/{empId}
-  name, code, schedule: { mon:{from,to|off}, tue:..., ..., sun:... },
+  name, nickname? (χαϊδευτικό, προαιρετικό), code, schedule: { mon:{from,to|off}, tue:..., ..., sun:... },
   alarmHours?: 0..12   (0 / λείπει = χωρίς),
   createdAt, createdBy
 
@@ -165,6 +165,14 @@ weekTicks: {
   ≤ 480px: 2 γραμμές ανά μέρα («Δευτέρα … ☐ Ρεπό» / [από] [έως]).
 - Ώρες: 16px παντού (αλλιώς zoom στο iPhone). «Ρεπό»: 44px σε κινητά/οθόνες αφής.
 - Το `readWeekGrid` διαβάζει μόνο `data-day`/`data-field` → η μορφή δεδομένων δεν αλλάζει.
+
+## Αρχική οθόνη / φόρτωμα (2026-12-20)
+- Καρτέλες: σε ≤480px εικονίδιο (`.tab-ico`) πάνω, λέξη κάτω, όλες στην οθόνη. Η σελίδα δεν πρέπει ποτέ να είναι πιο φαρδιά από την οθόνη.
+- `addBtn` / `importBtn` μένουν πάντα κρυφά (εργαζόμενοι μπαίνουν με σάρωση).
+- Λίστα: κάτω από το όνομα το `nickname` («…»), ΟΧΙ ο κωδικός QR. Αναζήτηση: `searchKey` (χωρίς τόνους/κεφαλαία).
+- `lib/jsQR.js` φορτώνεται μόνο με `loadJsQR()` (σάρωση ή 3″ μετά τη σύνδεση σε συσκευή χωρίς BarcodeDetector).
+- «Όλοι»: `ensureAllEmployeesListener()` μόνο όταν χρειάζεται (tab «Όλοι», εισαγωγή ωραρίων).
+- 2026-12-20, Φώτης: «να γράφω όνομα χαϊδευτικό». Γιατί: να βρίσκει γρήγορα τον εργαζόμενο με το όνομα που τον φωνάζουν.
 
 ## Ματάκι κωδικού (show/hide)
 - Κάθε πεδίο `type="password"` μπαίνει σε `.pwd-wrap` με κουμπί `.pwd-eye data-target="<id>"` (44×44).
