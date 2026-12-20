@@ -53,6 +53,10 @@
       color: #fff;
       padding: 18px 16px;
       box-shadow: var(--shadow);
+    }
+    /* Header + tabs stick together. When each was sticky at top:0 on its own,
+       scrolling slid the tabs under the header (iPhone, 2026-12-20). */
+    .topbar {
       position: sticky;
       top: 0;
       z-index: 10;
@@ -528,9 +532,6 @@
       display: flex;
       background: var(--surface);
       border-bottom: 1px solid var(--border);
-      position: sticky;
-      top: 0;
-      z-index: 9;
       /* Many tabs on a phone: scroll inside the bar instead of widening the page */
       overflow-x: auto;
       scrollbar-width: none;
@@ -1295,6 +1296,7 @@
 
   <!-- ── App view (admin) ───────────────────────────────────── -->
   <div id="appView" hidden>
+    <div class="topbar">
     <header>
       <h1>Εργάνη QR</h1>
       <div class="subtitle">Πίνακας διαχείρισης</div>
@@ -1312,6 +1314,7 @@
       <button class="tab-btn" data-tab="users" id="usersTabBtn" hidden><span class="tab-ico">👥</span>Χρήστες</button>
       <button class="tab-btn" data-tab="mgrqr" id="mgrQrTabBtn" hidden><span class="tab-ico">📱</span>QR Υπευθύνου</button>
     </nav>
+    </div>
 
     <main>
       <!-- Tenants tab (platform admin + legacy global admin): the client list -->
@@ -4199,6 +4202,9 @@
         }
         return;
       }
+      // Already added or reported in this scanner session, but the list has not
+      // caught up yet (a second card of the same person right after the ✅).
+      if (scanReported.has(reportKey)) return;
       try {
         const empCol = db.collection("stores").doc(currentStoreId).collection("employees");
         // Server-side guard: catches OLD auto-ID docs and any race where the
