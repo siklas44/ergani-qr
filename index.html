@@ -4331,7 +4331,11 @@
       // Fast in-memory check (matches both active and archived docs).
       // Archived employees are NEVER auto-restored here — the user uses the
       // 📦 Αρχείο tab manually.
-      const existing = employees.find((e) => e.code === text);
+      // Same person = same ΑΦΜ (afm). Ergani issues a new card (new `id` part)
+      // for the same person, so comparing the whole QR text let duplicates in.
+      const afm = erg && erg.afm ? String(erg.afm).trim() : "";
+      const afmOf = (code) => { const p = parseErganiQR(code); return p && p.afm ? String(p.afm).trim() : ""; };
+      const existing = employees.find((e) => e.code === text || (afm && (e.afm === afm || afmOf(e.code) === afm)));
       if (existing) {
         if (existing.archived === true) {
           scanLogPush("skip", `⏭️ ${existing.name || name} — υπάρχει στο Αρχείο (επαναφορά χειροκίνητα από το tab 📦 Αρχείο)`);
@@ -4345,7 +4349,8 @@
         // Server-side guard: catches OLD auto-ID docs and any race where the
         // in-memory snapshot has not yet picked up an existing doc (active or
         // archived). Includes archived (no archived filter).
-        const dupSnap = await empCol.where("code", "==", text).limit(1).get();
+        let dupSnap = await empCol.where("code", "==", text).limit(1).get();
+        if (dupSnap.empty && afm) dupSnap = await empCol.where("afm", "==", afm).limit(1).get();
         if (!dupSnap.empty) {
           const found = dupSnap.docs[0].data();
           if (found.archived === true) {
@@ -4356,8 +4361,9 @@
           return;
         }
         // Deterministic doc id + transaction: two concurrent scans of the same
-        // code collapse to one document at the database level.
-        const ref = empCol.doc(await idFromCode(text));
+        // person (same ΑΦΜ, or same code when there is no ΑΦΜ) collapse to one
+        // document at the database level.
+        const ref = empCol.doc(await idFromCode(afm ? "afm|" + afm : text));
         let created = false;
         await db.runTransaction(async (tx) => {
           const snap = await tx.get(ref);
@@ -4365,6 +4371,7 @@
           tx.set(ref, {
             name,
             code: text,
+            ...(afm ? { afm } : {}),
             archived: false,
             createdAt: firebase.firestore.FieldValue.serverTimestamp(),
             createdBy: auth.currentUser ? auth.currentUser.uid : null,
@@ -4396,22 +4403,31 @@
       scanRafId = setTimeout(scanTickNative, 150);
     }
 
+    // jsQR runs on the main thread and its cost grows with the pixel count, so:
+    // decode only the centre square (where the QR is held, = what the square
+    // preview shows), at most SCAN_DECODE_PX wide, and leave a short gap between
+    // frames so the camera preview stays smooth. Before 2026-12-20 every frame
+    // was decoded at full size, which on iPhone made reading slow and choppy.
+    const SCAN_DECODE_PX = 720;
+    const SCAN_GAP_MS = 60;
+    let scanCtx = null;
     function scanTickJsQR() {
       if (!scanStream) return;
-      if (scanVideo.readyState === scanVideo.HAVE_ENOUGH_DATA) {
-        const w = scanVideo.videoWidth;
-        const h = scanVideo.videoHeight;
-        if (w && h) {
-          scanCanvas.width  = w;
-          scanCanvas.height = h;
-          const ctx = scanCanvas.getContext("2d", { willReadFrequently: true });
-          ctx.drawImage(scanVideo, 0, 0, w, h);
-          const img = ctx.getImageData(0, 0, w, h);
-          const code = jsQR(img.data, w, h, { inversionAttempts: "dontInvert" });
+      if (scanVideo.readyState >= scanVideo.HAVE_CURRENT_DATA) {
+        const vw = scanVideo.videoWidth;
+        const vh = scanVideo.videoHeight;
+        if (vw && vh) {
+          const side = Math.min(vw, vh);
+          const out = Math.min(side, SCAN_DECODE_PX);
+          if (scanCanvas.width !== out) { scanCanvas.width = out; scanCanvas.height = out; scanCtx = null; }
+          if (!scanCtx) scanCtx = scanCanvas.getContext("2d", { willReadFrequently: true });
+          scanCtx.drawImage(scanVideo, (vw - side) / 2, (vh - side) / 2, side, side, 0, 0, out, out);
+          const img = scanCtx.getImageData(0, 0, out, out);
+          const code = jsQR(img.data, out, out, { inversionAttempts: "dontInvert" });
           if (code && code.data) onScanDecoded(code.data);
         }
       }
-      scanRafId = requestAnimationFrame(scanTickJsQR);
+      scanRafId = setTimeout(scanTickJsQR, SCAN_GAP_MS);
     }
 
     // jsQR is big (250 KB) and only needed where the browser can't read QR codes
@@ -4465,15 +4481,24 @@
 
       scanStatusEl.textContent = "Επιτρέπει την κάμερα...";
       try {
+        // Ask for HD: the browser default (often 640x480) is too blurry for the
+        // dense Ergani QR shown on another phone's screen.
         scanStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: "environment" } },
+          video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
           audio: false,
         });
+        try {
+          const track = scanStream.getVideoTracks()[0];
+          const caps = track.getCapabilities ? track.getCapabilities() : {};
+          if (caps.focusMode && caps.focusMode.includes("continuous")) {
+            await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] });
+          }
+        } catch (e) { /* focus control not available: keep the default */ }
         scanVideo.srcObject = scanStream;
         await scanVideo.play();
         scanStatusEl.textContent = "Στόχευσε QR εργαζόμενου (" + decoder + ")";
         if (decoder === "native") scanTickNative();
-        else                       scanRafId = requestAnimationFrame(scanTickJsQR);
+        else                       scanTickJsQR();
       } catch (err) {
         console.error("camera start failed:", err);
         scanStatusEl.textContent = "Δεν ξεκίνησε η κάμερα: " + (err.message || err.name || err);
