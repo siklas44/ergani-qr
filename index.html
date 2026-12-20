@@ -4176,7 +4176,11 @@
       // Fast in-memory check (matches both active and archived docs).
       // Archived employees are NEVER auto-restored here — the user uses the
       // 📦 Αρχείο tab manually.
-      const existing = employees.find((e) => e.code === text);
+      // Same person = same ΑΦΜ (afm). Ergani issues a new card (new `id` part)
+      // for the same person, so comparing the whole QR text let duplicates in.
+      const afm = erg && erg.afm ? String(erg.afm).trim() : "";
+      const afmOf = (code) => { const p = parseErganiQR(code); return p && p.afm ? String(p.afm).trim() : ""; };
+      const existing = employees.find((e) => e.code === text || (afm && (e.afm === afm || afmOf(e.code) === afm)));
       if (existing) {
         if (existing.archived === true) {
           scanLogPush("skip", `⏭️ ${existing.name || name} — υπάρχει στο Αρχείο (επαναφορά χειροκίνητα από το tab 📦 Αρχείο)`);
@@ -4190,7 +4194,8 @@
         // Server-side guard: catches OLD auto-ID docs and any race where the
         // in-memory snapshot has not yet picked up an existing doc (active or
         // archived). Includes archived (no archived filter).
-        const dupSnap = await empCol.where("code", "==", text).limit(1).get();
+        let dupSnap = await empCol.where("code", "==", text).limit(1).get();
+        if (dupSnap.empty && afm) dupSnap = await empCol.where("afm", "==", afm).limit(1).get();
         if (!dupSnap.empty) {
           const found = dupSnap.docs[0].data();
           if (found.archived === true) {
@@ -4201,8 +4206,9 @@
           return;
         }
         // Deterministic doc id + transaction: two concurrent scans of the same
-        // code collapse to one document at the database level.
-        const ref = empCol.doc(await idFromCode(text));
+        // person (same ΑΦΜ, or same code when there is no ΑΦΜ) collapse to one
+        // document at the database level.
+        const ref = empCol.doc(await idFromCode(afm ? "afm|" + afm : text));
         let created = false;
         await db.runTransaction(async (tx) => {
           const snap = await tx.get(ref);
@@ -4210,6 +4216,7 @@
           tx.set(ref, {
             name,
             code: text,
+            ...(afm ? { afm } : {}),
             archived: false,
             createdAt: firebase.firestore.FieldValue.serverTimestamp(),
             createdBy: auth.currentUser ? auth.currentUser.uid : null,
