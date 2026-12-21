@@ -11,7 +11,9 @@ Multi-store, role-based (admin / manager / cashier).
 - **QR lib**: qrcodejs (CDN)
 - **Hosting**: GitHub Pages
 - **Repo**: `siklas44/ergani-qr`
-- **Live URL**: https://siklas44.github.io/ergani-qr/
+- **Live URL**: https://qr-aiq.gr/ (μετά το merge του PR με το `CNAME`· το παλιό https://siklas44.github.io/ergani-qr/ πάει αυτόματα εκεί)
+- **Domain**: `qr-aiq.gr` στο Papaki. DNS (21/12/2026): 4 εγγραφές A `@` → 185.199.108.153 / .109 / .110 / .111, `www` CNAME → `siklas44.github.io.`. Αρχείο `CNAME` στο repo. Firebase → Authentication → Authorized domains: `qr-aiq.gr` + `www.qr-aiq.gr` (ΠΡΙΝ το merge, αλλιώς δεν γίνεται σύνδεση).
+  Ο Φώτης 21/12/2026: «Πάμε να αλλάξουμε το όνομα». Γιατί: δική του διεύθυνση για την εφαρμογή (προοπτική πώλησης).
 - **Firebase project**: `ergani44`
 
 ## Branches
