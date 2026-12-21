@@ -64,7 +64,8 @@ Multi-store, role-based (admin / manager / cashier).
 /users/{uid}
   email, role: "platform"|"admin"|"owner"|"manager"|"cashier", tenantId?, name?, storeIds: [string],
   permissions: {
-    viewEmployees, showQR, scanQR, addEmployees, editEmployees, deleteEmployees
+    viewEmployees, showQR, scanQR, addEmployees, editEmployees, deleteEmployees, tickDays,
+    editSchedule   (🕒 μόνο ωράριο + ώρες ειδοποίησης· κανόνες: μόνο `schedule`/`alarmHours`)
   },
   createdAt, createdBy
 
