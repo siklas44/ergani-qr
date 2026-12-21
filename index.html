@@ -4232,6 +4232,10 @@
     // People already reported («υπάρχει ήδη») in this scanner session: say it once,
     // not again every 3 s while the card stays in front of the camera.
     const scanReported = new Set();
+    // People whose save is still on its way to the database. While one save is
+    // pending, further reads of the same card are ignored (slow network: the
+    // card stays in front of the camera and used to start several saves).
+    const scanInFlight = new Set();
 
     function parseErganiQR(text) {
       if (!text || !text.startsWith("erg|")) return null;
@@ -4351,6 +4355,8 @@
       // Already added or reported in this scanner session, but the list has not
       // caught up yet (a second card of the same person right after the ✅).
       if (scanReported.has(reportKey)) return;
+      if (scanInFlight.has(reportKey)) return;
+      scanInFlight.add(reportKey);
       try {
         const empCol = db.collection("stores").doc(currentStoreId).collection("employees");
         // Server-side guard: catches OLD auto-ID docs and any race where the
@@ -4374,6 +4380,9 @@
         const ref = empCol.doc(await idFromCode(hasName ? "name|" + nameKey : text));
         let created = false;
         await db.runTransaction(async (tx) => {
+          // Firestore re-runs this function when another save touched the same
+          // doc: reset, or a retry that finds the doc would still show ✅.
+          created = false;
           const snap = await tx.get(ref);
           if (snap.exists) return;
           tx.set(ref, {
@@ -4393,6 +4402,8 @@
         scanLogPush("error", `❌  ${name} — σφάλμα`);
         // Allow immediate retry of this code; don't keep it locked for 3s
         recentScans.delete(text);
+      } finally {
+        scanInFlight.delete(reportKey);
       }
     }
 
