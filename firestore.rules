@@ -146,8 +146,11 @@ service cloud.firestore {
             && existsAfter(/databases/$(database)/documents/tenants/$(request.resource.data.tenantId))
             && get(/databases/$(database)/documents/signupRequests/$(uid)).data.emailVerified == true);
 
-      // Platform admins can remove owners and other platform admins (never themselves)
-      allow delete: if isLegacyAdmin()
+      // Platform admins can remove owners and other platform admins (never themselves).
+      // Anyone may delete their OWN card ("Διαγραφή λογαριασμού", App Store rule 5.1.1 v);
+      // the app first checks they are not the last owner / platform admin.
+      allow delete: if (signedIn() && request.auth.uid == uid)
+        || isLegacyAdmin()
         || (isOwner() && resource.data.get('tenantId', null) == myTenant())
         || (isPlatform() && request.auth.uid != uid
             && resource.data.get('role', null) in ['owner', 'platform']);

@@ -158,7 +158,6 @@ await t("P create platform admin", setDoc(doc(P2, "users/np1"), { email: "p2@x",
 await t("P create platform with tenant", setDoc(doc(P2, "users/np2"), { email: "p3@x", role: "platform", tenantId: "t1" }), false);
 await t("P create legacy admin", setDoc(doc(P2, "users/np3"), { email: "p4@x", role: "admin" }), false);
 await t("P delete manager", deleteDoc(doc(P2, "users/M1")), false);
-await t("P delete self", deleteDoc(doc(P2, "users/P")), false);
 await t("P delete other platform admin", deleteDoc(doc(P2, "users/np1")), true);
 await t("P update owner role", updateDoc(doc(P2, "users/O1"), { role: "admin" }), false);
 await t("O1 create platform admin", setDoc(doc(O1, "users/np4"), { email: "x", role: "platform" }), false);
@@ -176,6 +175,19 @@ await t("L becomes owner of t1", updateDoc(doc(L, "users/L"), { role: "owner", t
 await t("ex-L no longer global", getDocs(collection(L, "stores")), false);
 await t("ex-L sees own client", getDocs(query(collection(L, "stores"), where("tenantId", "==", "t1"))), true);
 
+// ───────── «Διαγραφή λογαριασμού»: anyone may delete their OWN card only ─────────
+await seed(async (f) => {
+  await setDoc(doc(f, "users/SD1"), { email: "sd1@x", role: "cashier", tenantId: "t1", storeIds: [] });
+  await setDoc(doc(f, "users/SD2"), { email: "sd2@x", role: "manager", tenantId: "t1", storeIds: [] });
+  await setDoc(doc(f, "users/SD3"), { email: "sd3@x", role: null });
+});
+{
+  const A = db("SD1"), C = db("SD3");
+  await t("self-delete: other user's card", deleteDoc(doc(A, "users/SD2")), false);
+  await t("self-delete: own card", deleteDoc(doc(A, "users/SD1")), true);
+  await t("self-delete: pending sign-up own card", deleteDoc(doc(C, "users/SD3")), true);
+  await t("self-delete: signed out", deleteDoc(doc(env.unauthenticatedContext().firestore(), "users/SD2")), false);
+}
 
 // ───────── SELF SIGN-UP (from the sign-up URL) + APPROVAL ─────────
 await env.clearFirestore();
