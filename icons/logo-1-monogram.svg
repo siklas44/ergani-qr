@@ -6,12 +6,8 @@
     </linearGradient>
   </defs>
   <rect width="512" height="512" rx="96" fill="url(#bg1)"/>
-  <text x="256" y="350"
+  <text x="256" y="340"
         font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
-        font-size="240" font-weight="800" fill="#ffffff" text-anchor="middle"
-        letter-spacing="-8">ΕQ</text>
-  <text x="256" y="430"
-        font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
-        font-size="46" font-weight="600" fill="#ffffff" text-anchor="middle"
-        letter-spacing="6" opacity="0.9">ΕΡΓΑΝΗ</text>
+        font-size="260" font-weight="800" fill="#ffffff" text-anchor="middle"
+        letter-spacing="-6">QR</text>
 </svg>

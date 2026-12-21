@@ -1,0 +1,16 @@
+{
+  "appId": "gr.qraiq.app",
+  "appName": "QR AIQ",
+  "webDir": "www",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#0d6efd"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 0,
+      "backgroundColor": "#0d6efd",
+      "showSpinner": false
+    }
+  }
+}
