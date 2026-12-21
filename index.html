@@ -508,6 +508,21 @@
       cursor: pointer;
     }
     .logout-btn:active { background: rgba(255,255,255,0.3); }
+    .user-badge .logout-btn { min-height: 32px; }
+
+    /* Account sheet: privacy link + delete own account (Apple 5.1.1) */
+    .legal-link { text-align: center; margin-top: 16px; font-size: 0.85rem; }
+    .legal-link a { color: var(--primary); cursor: pointer; text-decoration: none; display: inline-block; padding: 10px 4px; }
+    .account-email { font-weight: 600; word-break: break-all; margin-bottom: 4px; }
+    .account-row a { color: var(--primary); text-decoration: none; display: inline-block; padding: 10px 0; }
+    .danger-zone { border-top: 1px solid #e5e7eb; margin-top: 16px; padding-top: 14px; }
+    .danger-zone h3 { font-size: 1rem; color: #991b1b; margin-bottom: 6px; }
+    .danger-zone p { font-size: 0.9rem; color: var(--muted); margin-bottom: 10px; }
+    .danger-zone input { font-size: 16px; }
+    .btn-danger { background: #fff; color: #b91c1c; border: 2px solid #b91c1c; }
+    .btn-danger:active { background: #fee2e2; }
+    .btn-tall { min-height: 44px; }
+    .scan-native-btn { width: 100%; min-height: 56px; font-size: 1.1rem; margin: 8px 0; }
 
     /* Pending state */
     .pending-card { text-align: center; }
@@ -1307,6 +1322,7 @@
           <a id="forgotLink">Ξέχασες τον κωδικό;</a>
         </div>
       </form>
+      <div class="legal-link"><a href="https://qr-aiq.gr/privacy.html" target="_blank" rel="noopener">Πολιτική απορρήτου</a></div>
     </div>
   </div>
 
@@ -1320,6 +1336,10 @@
         Επικοινώνησε με τον διαχειριστή για να εγκριθεί.
       </p>
       <button class="btn btn-secondary" id="pendingLogoutBtn">Αποσύνδεση</button>
+      <div class="legal-link">
+        <a id="pendingDeleteLink">Διαγραφή λογαριασμού</a> ·
+        <a href="https://qr-aiq.gr/privacy.html" target="_blank" rel="noopener">Πολιτική απορρήτου</a>
+      </div>
     </div>
   </div>
 
@@ -1331,6 +1351,7 @@
       <div class="subtitle">Πίνακας διαχείρισης</div>
       <div class="user-badge">
         <span class="email" id="userEmail"></span>
+        <button class="logout-btn" id="accountBtn">Λογαριασμός</button>
         <button class="logout-btn" id="logoutBtn">Αποσύνδεση</button>
       </div>
     </header>
@@ -1771,6 +1792,39 @@
   </div>
 
   <!-- Scanner modal -->
+  <!-- Account sheet: privacy policy + the user deletes their OWN account (App Store rule 5.1.1 v) -->
+  <div class="modal" id="accountModal">
+    <div class="modal-content">
+      <h2>Ο λογαριασμός μου</h2>
+      <div class="account-email" id="accountEmail"></div>
+      <div class="account-row"><a href="https://qr-aiq.gr/privacy.html" target="_blank" rel="noopener">Πολιτική απορρήτου</a></div>
+      <div class="danger-zone">
+        <h3>Διαγραφή λογαριασμού</h3>
+        <p>Σβήνεται ο λογαριασμός σου και δεν θα μπορείς να μπεις ξανά με αυτό το email.
+           Τα καταστήματα και οι εργαζόμενοι ΔΕΝ σβήνονται.</p>
+        <div class="form-group">
+          <label for="accountDelPassword">Ο κωδικός σου</label>
+          <div class="pwd-wrap">
+            <input type="password" id="accountDelPassword" autocomplete="current-password" />
+            <button type="button" class="pwd-eye" data-target="accountDelPassword" aria-label="Εμφάνιση κωδικού" aria-pressed="false" title="Εμφάνιση κωδικού">
+              <svg class="eye-open" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+              <svg class="eye-closed" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M17.94 17.94A10.07 10.07 0 0 1 12 19c-7 0-11-7-11-7a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 7 11 7a18.5 18.5 0 0 1-2.16 3.19M14.12 14.12a3 3 0 1 1-4.24-4.24M1 1l22 22"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="accountDelConfirm">Γράψε ΔΙΑΓΡΑΦΗ</label>
+          <input type="text" id="accountDelConfirm" autocomplete="off" autocapitalize="characters" />
+        </div>
+        <div class="auth-error" id="accountDelError"></div>
+        <button type="button" class="btn btn-danger btn-tall" id="accountDelBtn" style="width:100%;">Διαγραφή του λογαριασμού μου</button>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary btn-tall" id="accountCloseBtn">Κλείσιμο</button>
+      </div>
+    </div>
+  </div>
+
   <div class="modal" id="scanModal">
     <div class="modal-content">
       <h2>Σάρωση QR εργαζομένων</h2>
@@ -1782,6 +1836,7 @@
         <video id="scanVideo" playsinline muted autoplay></video>
         <canvas id="scanCanvas" hidden></canvas>
       </div>
+      <button type="button" class="btn btn-primary scan-native-btn" id="scanNativeBtn" hidden>📷 Σάρωση</button>
       <div class="scan-status" id="scanStatus">Επιτρέπει την κάμερα...</div>
       <ul class="scan-log" id="scanLog"></ul>
       <div class="modal-actions">
@@ -1851,6 +1906,39 @@
     const userEmailEl = $("userEmail");
     const logoutBtn   = $("logoutBtn");
     const pendingLogoutBtn = $("pendingLogoutBtn");
+    const accountBtn        = $("accountBtn");
+    const pendingDeleteLink = $("pendingDeleteLink");
+    const accountModal      = $("accountModal");
+    const accountEmailEl    = $("accountEmail");
+    const accountDelPassword = $("accountDelPassword");
+    const accountDelConfirm = $("accountDelConfirm");
+    const accountDelError   = $("accountDelError");
+    const accountDelBtn     = $("accountDelBtn");
+    const accountCloseBtn   = $("accountCloseBtn");
+    const scanNativeBtn     = $("scanNativeBtn");
+
+    // Running inside the iPhone app (Capacitor) rather than a browser.
+    // Native plugins are reached through the bridge Capacitor injects; on the
+    // website all of this is skipped and nothing changes.
+    function isNativeApp() {
+      return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+    }
+    function nativePlugin(name) {
+      if (!isNativeApp()) return null;
+      const C = window.Capacitor;
+      try { return (C.Plugins && C.Plugins[name]) || (C.registerPlugin ? C.registerPlugin(name) : null); }
+      catch (e) { return null; }
+    }
+    // Short vibration on the phone (app only). Never throws.
+    function haptic(kind) {
+      const H = nativePlugin("Haptics");
+      if (!H) return;
+      try {
+        if (kind === "ok") H.notification({ type: "SUCCESS" });
+        else if (kind === "warn") H.notification({ type: "WARNING" });
+        else H.impact({ style: "LIGHT" });
+      } catch (e) {}
+    }
     // Stores tab
     const storesTab     = $("storesTab");
     const storesListEl  = $("storesList");
@@ -4145,7 +4233,8 @@
       li.className = cls;
       li.textContent = msg;
       scanLogEl.insertBefore(li, scanLogEl.firstChild);
-      if (cls === "added") beep();
+      if (cls === "added") { beep(); haptic("ok"); }
+      else if (cls === "error") haptic("warn");
     }
 
     // Single AudioContext reused across all beeps — creating one per scan
@@ -4368,6 +4457,12 @@
       scanReported.clear();
       scanModal.classList.add("open");
 
+      // iPhone app: the phone's own scanner (Apple Vision), one card per pass, looping.
+      const NativeScanner = nativePlugin("CapacitorBarcodeScanner");
+      scanNativeBtn.hidden = !NativeScanner;
+      $("scanReader").hidden = !!NativeScanner;
+      if (NativeScanner) { runNativeScanLoop(); return; }
+
       // Pick decoder: native BarcodeDetector (Chrome/Android) or jsQR fallback
       let decoder = null;
       if ("BarcodeDetector" in window) {
@@ -4420,6 +4515,32 @@
       }
     }
 
+    // The native scanner checks the code itself (QR error correction), so one
+    // read is enough here — the two-reads rule is for jsQR on blurry frames.
+    let nativeScanBusy = false;
+    async function runNativeScanLoop() {
+      const S = nativePlugin("CapacitorBarcodeScanner");
+      if (!S || nativeScanBusy) return;
+      nativeScanBusy = true;
+      scanNativeBtn.disabled = true;
+      scanStatusEl.textContent = "Στόχευσε QR εργαζόμενου…";
+      try {
+        while (scanModal.classList.contains("open")) {
+          let res;
+          try {
+            res = await S.scanBarcode({ hint: 0, scanInstructions: "Στόχευσε το QR του εργαζόμενου", cameraDirection: 1 });
+          } catch (e) { break; }                 // «Άκυρο» in the scanner, or camera refused
+          const text = res && res.ScanResult;
+          if (!text) break;
+          await onScanDecoded(text);
+        }
+      } finally {
+        nativeScanBusy = false;
+        scanNativeBtn.disabled = false;
+        scanStatusEl.textContent = "Πάτα «📷 Σάρωση» για τον επόμενο, ή «Κλείσιμο».";
+      }
+    }
+
     function closeScanModal() {
       if (scanRafId) {
         cancelAnimationFrame(scanRafId);
@@ -4432,6 +4553,8 @@
       }
       scanVideo.srcObject = null;
       barcodeDetector = null;
+      scanNativeBtn.hidden = true;
+      $("scanReader").hidden = false;
       scanModal.classList.remove("open");
       scanMode = "employee";
       scanContext = null;
@@ -4919,11 +5042,17 @@
         errText = r1.timeout ? "Δεν στάλθηκε η ειδοποίηση (δεν ήρθε απάντηση)." : "Δεν στάλθηκε η ειδοποίηση.";
       } else {
         okText = `Η ειδοποίηση ορίστηκε ${forText(firstAt)}.`;
+        let secondAt = null;
         if (t.second) {
-          const secondAt = new Date(firstAt.getTime() + (t.second.getTime() - t.first.getTime()));
+          secondAt = new Date(firstAt.getTime() + (t.second.getTime() - t.first.getTime()));
           const r2 = await ntfyPublish(ntfyMessage(topic, `⏰ Υπενθύμιση: ${name}`, secondAt));
           if (r2.ok) okText += ` Δεύτερη ειδοποίηση ${atText(secondAt)}.`;
           else errText = "Η δεύτερη ειδοποίηση ΔΕΝ στάλθηκε (η πρώτη στάλθηκε κανονικά).";
+        }
+        // iPhone app: the same alarm also rings on THIS phone (in addition to ntfy).
+        if (isNativeApp()) {
+          const local = await scheduleLocalAlarm(firstText, firstAt, secondAt ? `⏰ Υπενθύμιση: ${name}` : null, secondAt);
+          if (local) okText += " Θα χτυπήσει και σε αυτό το κινητό.";
         }
       }
 
@@ -4944,6 +5073,24 @@
       }
       setAlarmMsg(alarmInfoEl, okText);
       setAlarmMsg(alarmErrorEl, errText);
+    }
+
+    // Local notification on this phone (iPhone app only). true = scheduled.
+    async function scheduleLocalAlarm(text1, at1, text2, at2) {
+      const LN = nativePlugin("LocalNotifications");
+      if (!LN) return false;
+      try {
+        const perm = await LN.requestPermissions();
+        if (!perm || perm.display !== "granted") return false;
+        const base = Math.floor(Date.now() / 1000) % 2000000000;
+        const list = [{ id: base, title: NTFY_TITLE, body: text1, schedule: { at: at1 } }];
+        if (text2 && at2) list.push({ id: base + 1, title: NTFY_TITLE, body: text2, schedule: { at: at2 } });
+        await LN.schedule({ notifications: list });
+        return true;
+      } catch (e) {
+        console.warn("local alarm failed:", e && (e.message || e));
+        return false;
+      }
     }
 
     // Store window: «Δοκιμαστική ειδοποίηση» sends at once to the topic typed there.
@@ -5326,7 +5473,8 @@
 
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
-        if (qrScreen.classList.contains("open")) closeQr();
+        if (accountModal.classList.contains("open")) closeAccountModal();
+        else if (qrScreen.classList.contains("open")) closeQr();
         else if (scanModal.classList.contains("open")) closeScanModal();
         else if (empDetailModal.classList.contains("open")) closeEmployeeDetail();
         else if (importModal.classList.contains("open")) closeImportModal();
@@ -5452,6 +5600,90 @@
 
     logoutBtn.addEventListener("click", () => auth.signOut());
     pendingLogoutBtn.addEventListener("click", () => auth.signOut());
+
+    // ── Account sheet: privacy + delete OWN account (App Store rule 5.1.1 v) ──
+    // Deletes /users/{me} and the sign-in itself. Stores and employees stay.
+    // Never leaves a client without an owner, nor the list of clients without a manager.
+    function openAccountModal() {
+      accountEmailEl.textContent = (auth.currentUser && auth.currentUser.email) || "";
+      accountDelPassword.value = "";
+      accountDelConfirm.value = "";
+      accountDelError.textContent = "";
+      accountDelError.classList.remove("show");
+      accountDelBtn.disabled = false;
+      accountDelBtn.textContent = "Διαγραφή του λογαριασμού μου";
+      accountModal.classList.add("open");
+    }
+    function closeAccountModal() {
+      accountDelPassword.value = "";
+      hideAllPasswords();
+      accountModal.classList.remove("open");
+    }
+    function accountDelFail(msg) {
+      accountDelError.textContent = msg;
+      accountDelError.classList.add("show");
+      accountDelBtn.disabled = false;
+      accountDelBtn.textContent = "Διαγραφή του λογαριασμού μου";
+    }
+    // "" = may delete; otherwise the reason (in Greek) why not.
+    async function whyCannotDeleteSelf(me, data) {
+      const role = data && data.role;
+      if (role === "admin" && !data.tenantId) {
+        return "Ο κεντρικός διαχειριστής δεν διαγράφεται από εδώ.";
+      }
+      if ((role === "owner" || role === "admin") && data.tenantId) {
+        const snap = await db.collection("users").where("tenantId", "==", data.tenantId).get();
+        const others = snap.docs.filter((d) => d.id !== me && ["owner", "admin"].includes((d.data() || {}).role));
+        if (others.length === 0) return "Είσαι ο μόνος ιδιοκτήτης. Πρόσθεσε πρώτα άλλον ιδιοκτήτη από «👥 Χρήστες».";
+      }
+      if (role === "platform") {
+        const snap = await db.collection("users").where("role", "==", "platform").get();
+        if (snap.docs.filter((d) => d.id !== me).length === 0) {
+          return "Είσαι ο μόνος διαχειριστής της λίστας πελατών. Πρόσθεσε πρώτα άλλον.";
+        }
+      }
+      return "";
+    }
+    async function deleteOwnAccount() {
+      const user = auth.currentUser;
+      if (!user) return;
+      accountDelError.classList.remove("show");
+      if (accountDelConfirm.value.trim().toUpperCase() !== "ΔΙΑΓΡΑΦΗ") { accountDelFail("Γράψε ΔΙΑΓΡΑΦΗ για επιβεβαίωση."); return; }
+      if (!accountDelPassword.value) { accountDelFail("Γράψε τον κωδικό σου."); return; }
+      accountDelBtn.disabled = true;
+      accountDelBtn.textContent = "Διαγραφή…";
+      try {
+        // Firebase asks for a fresh sign-in before deleting; it also proves it is really you.
+        const cred = firebase.auth.EmailAuthProvider.credential(user.email, accountDelPassword.value);
+        await user.reauthenticateWithCredential(cred);
+      } catch (err) {
+        accountDelFail(translateAuthError(err.code));
+        return;
+      }
+      try {
+        const ref = db.collection("users").doc(user.uid);
+        const snap = await ref.get();
+        if (snap.exists) {
+          const why = await whyCannotDeleteSelf(user.uid, snap.data() || {});
+          if (why) { accountDelFail(why); return; }
+          await ref.delete();
+        }
+        await user.delete();
+      } catch (err) {
+        console.error("delete own account failed:", err.code || err.message);
+        accountDelFail("Δεν ολοκληρώθηκε η διαγραφή: " + (err.code || err.message));
+        return;
+      }
+      accountDelPassword.value = "";
+      accountModal.classList.remove("open");
+      showOnly(loginView);
+      showAuthInfo("Ο λογαριασμός σου διαγράφηκε.");
+    }
+    accountBtn.addEventListener("click", openAccountModal);
+    pendingDeleteLink.addEventListener("click", openAccountModal);
+    accountCloseBtn.addEventListener("click", closeAccountModal);
+    accountModal.addEventListener("click", (e) => { if (e.target === accountModal) closeAccountModal(); });
+    accountDelBtn.addEventListener("click", deleteOwnAccount);
 
     // ── Auth: state listener ─────────────────────────────────────────
     auth.onAuthStateChanged(async (user) => {

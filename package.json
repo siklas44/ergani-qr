@@ -1,0 +1,24 @@
+{
+  "name": "ergani-qr",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Εργάνη QR — the iPhone app shell (Capacitor). The website itself needs no build.",
+  "scripts": {
+    "build:www": "node scripts/build-www.mjs",
+    "ios:sync": "npm run build:www && npx cap sync ios"
+  },
+  "dependencies": {
+    "@capacitor/barcode-scanner": "^4.0.1",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/haptics": "^9.0.0",
+    "@capacitor/ios": "^9.2.0",
+    "@capacitor/local-notifications": "^9.0.1",
+    "@capacitor/splash-screen": "^9.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.0"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

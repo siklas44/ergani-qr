@@ -91,6 +91,8 @@ Multi-store, role-based (admin / manager / cashier).
 - `icons/logo-1-monogram.svg` — εικονίδιο εφαρμογής (επιλεγμένο)
 - `icons/icon-192.png`, `icon-512.png`, `apple-touch-icon.png`, `favicon-32.png`
 - `icons/preview.html` — preview των 3 logo options
+- `privacy.html` — πολιτική απορρήτου (προσχέδιο)
+- `package.json`, `capacitor.config.json`, `scripts/build-www.mjs`, `ios/`, `codemagic.yaml` — iPhone εφαρμογή
 - `CLAUDE.md` — project instructions
 - `STATE.md` — current progress
 
@@ -203,6 +205,17 @@ weekTicks: {
 - Κάθε πεδίο `type="password"` μπαίνει σε `.pwd-wrap` με κουμπί `.pwd-eye data-target="<id>"` (44×44).
   Ο κώδικας τα βρίσκει όλα αυτόματα· `hideAllPasswords()` τα ξανακρύβει (καλείται στο submit σύνδεσης).
 - 2026-12-07, Φώτης: «ματάκι για να βλέπω τον κωδικό που γράφω». Γιατί: λάθη πληκτρολόγησης στο κινητό.
+
+## iPhone εφαρμογή (Capacitor) — 2026-12-21
+- 2026-12-21, Φώτης: «να ετοιμάσουμε την εφαρμογή να είναι έτοιμη να μπει στο Apple store» → διάλεξε δρόμο Α
+  (Capacitor + δικά του χαρακτηριστικά). Γιατί: ίδιος κώδικας, χωρίς Mac, μικρός κίνδυνος απόρριψης (κανόνας Apple 4.2).
+- Ο ίδιος `index.html` τρέχει και στο site και στην εφαρμογή. `npm run build:www` αντιγράφει τα αρχεία στο `www/` (δεν μπαίνει στο git),
+  `npx cap sync ios` (θέλει Node 24). Χτίσιμο/TestFlight: `codemagic.yaml` (κλειδί App Store Connect με όνομα `ASC` στο Codemagic).
+- Κώδικας μόνο-για-εφαρμογή περνά από `isNativeApp()` / `nativePlugin(name)` — στο site δεν αλλάζει τίποτα.
+  Σαρωτής: `CapacitorBarcodeScanner` (Apple Vision, μία ανάγνωση αρκεί). ⏰: `LocalNotifications` ΚΑΙ ntfy. Δόνηση: `Haptics`.
+- Apple: πολιτική απορρήτου (`privacy.html`) + «Διαγραφή λογαριασμού» από τον ίδιο τον χρήστη (5.1.1 v) είναι ΥΠΟΧΡΕΩΤΙΚΑ.
+  Ο χρήστης σβήνει μόνο τη ΔΙΚΗ του καρτέλα (κανόνες)· όχι ο κεντρικός admin / ο τελευταίος ιδιοκτήτης / ο τελευταίος platform.
+- Bundle id `gr.qraiq.app`, μόνο iPhone, μόνο όρθια. Εικονίδιο/οθόνη εκκίνησης από `icons/logo-1-monogram.svg`.
 
 ## Ergani import format (Excel paste)
 Tab-separated rows with schedule string in one column:
