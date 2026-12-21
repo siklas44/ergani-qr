@@ -1,6 +1,6 @@
 {
   "appId": "gr.qraiq.app",
-  "appName": "Εργάνη QR",
+  "appName": "QR AIQ",
   "webDir": "www",
   "ios": {
     "contentInset": "never",

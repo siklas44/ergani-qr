@@ -2,7 +2,7 @@
   "name": "ergani-qr",
   "private": true,
   "version": "1.0.0",
-  "description": "Εργάνη QR — the iPhone app shell (Capacitor). The website itself needs no build.",
+  "description": "QR AIQ — the iPhone app shell (Capacitor). The website itself needs no build.",
   "scripts": {
     "build:www": "node scripts/build-www.mjs",
     "ios:sync": "npm run build:www && npx cap sync ios"
