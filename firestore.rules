@@ -220,11 +220,14 @@ service cloud.firestore {
         //  - owner / legacy admin
         //  - or assigned + editEmployees (full edit)
         //  - or assigned + tickDays AND only weekTicks field is being changed
+        //  - or assigned + editSchedule AND only schedule / alarmHours (hours-only edit)
         //  - or assigned + deleteEmployees AND only archive fields (soft delete / restore)
         allow update: if ownsStore(storeId)
           || (hasStore(storeId) && hasPermission('editEmployees'))
           || (hasStore(storeId) && hasPermission('tickDays')
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['weekTicks']))
+          || (hasStore(storeId) && hasPermission('editSchedule')
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['schedule', 'alarmHours']))
           || (hasStore(storeId) && hasPermission('deleteEmployees')
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['archived', 'archivedAt']));
 

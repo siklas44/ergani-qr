@@ -252,6 +252,27 @@ await seed(async (f) => {
   await t("su rejected cannot mark verified", updateDoc(doc(ctx("R", "r@x", true), "signupRequests/R"), { emailVerified: true }), false);
 }
 
+// ───────── HOURS-ONLY EDIT (editSchedule) ─────────
+await env.clearFirestore();
+await seed(async (f) => {
+  await setDoc(doc(f, "tenants/t1"), { name: "T1", active: true });
+  await setDoc(doc(f, "stores/s1"), { name: "S1", tenantId: "t1" });
+  await setDoc(doc(f, "stores/s2"), { name: "S2", tenantId: "t1" });
+  await setDoc(doc(f, "users/CH"), { email: "ch@x", role: "cashier", tenantId: "t1", storeIds: ["s1"], permissions: perms(["editSchedule"]) });
+  await setDoc(doc(f, "users/CN"), { email: "cn@x", role: "cashier", tenantId: "t1", storeIds: ["s1"], permissions: perms() });
+  await setDoc(doc(f, "stores/s1/employees/e1"), { name: "E1", code: "1", schedule: null, alarmHours: 0 });
+  await setDoc(doc(f, "stores/s2/employees/e2"), { name: "E2", code: "2", schedule: null });
+});
+{
+  const H = db("CH"), N = db("CN");
+  const sched = { mon: { from: "09:00", to: "17:00" } };
+  await t("hours: cashier+editSchedule changes schedule", updateDoc(doc(H, "stores/s1/employees/e1"), { schedule: sched, alarmHours: 8 }), true);
+  await t("hours: cashier+editSchedule cannot rename", updateDoc(doc(H, "stores/s1/employees/e1"), { name: "Z" }), false);
+  await t("hours: cashier+editSchedule cannot sneak name with schedule", updateDoc(doc(H, "stores/s1/employees/e1"), { schedule: sched, code: "9" }), false);
+  await t("hours: cashier+editSchedule other store denied", updateDoc(doc(H, "stores/s2/employees/e2"), { schedule: sched }), false);
+  await t("hours: cashier without editSchedule denied", updateDoc(doc(N, "stores/s1/employees/e1"), { schedule: { tue: { off: true } } }), false);
+}
+
 console.log(`PASS ${pass}  FAIL ${fail}`);
 await env.cleanup();
 process.exit(fail ? 1 : 0);
