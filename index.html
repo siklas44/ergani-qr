@@ -2229,8 +2229,15 @@
       for (const id of window._frozenEmpOrder.ids) {
         if (byId.has(id)) { ordered.push(byId.get(id)); seen.add(id); }
       }
-      // Brand-new employees: append (will float on next refresh)
-      activeEmployees.forEach((e) => { if (!seen.has(e.id)) ordered.push(e); });
+      // Brand-new employees (e.g. just scanned): insert at their alphabetical
+      // place among the not-ticked-today block, not at the bottom.
+      const byName = (a, b) => (a.name || "").localeCompare(b.name || "", "el");
+      activeEmployees.forEach((e) => {
+        if (seen.has(e.id)) return;
+        let i = ordered.findIndex((o) => !tickedToday(o) && byName(e, o) < 0);
+        if (i < 0) i = ordered.length;
+        ordered.splice(i, 0, e);
+      });
       window._frozenEmpOrder.ids = ordered.map((e) => e.id);
       const filtered = q
         ? ordered.filter((e) => empMatches(e, q))
@@ -2368,7 +2375,7 @@
         stores = fetched
           .filter((d) => d.exists)
           .map((d) => ({ id: d.id, ...d.data() }))
-          .sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+          .sort((a, b) => (a.name || "").localeCompare(b.name || "", "el"));
       } catch (err) {
         console.error("loadAssignedStores failed:", err);
         showToast("Σφάλμα φόρτωσης καταστημάτων");
@@ -2845,9 +2852,9 @@
 
       // Sort: by store name, then employee name
       filtered.sort((a, b) => {
-        const s = (a.storeName || "").localeCompare(b.storeName || "");
+        const s = (a.storeName || "").localeCompare(b.storeName || "", "el");
         if (s !== 0) return s;
-        return (a.name || "").localeCompare(b.name || "");
+        return (a.name || "").localeCompare(b.name || "", "el");
       });
 
       if (filtered.length === 0) {
