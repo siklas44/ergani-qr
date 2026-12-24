@@ -93,6 +93,8 @@ Multi-store, role-based (admin / manager / cashier).
 - `icons/icon-192.png`, `icon-512.png`, `apple-touch-icon.png`, `favicon-32.png`
 - `icons/preview.html` — preview των 3 logo options
 - `privacy.html` — πολιτική απορρήτου (προσχέδιο)
+- `push-test/` — προσωρινή, χωριστή δοκιμή δικών μας ειδοποιήσεων (Web Push χωρίς Firebase)· δεν συνδέεται με την εφαρμογή.
+  Κανόνας iPhone: κάθε push ΠΡΕΠΕΙ να δείχνει ειδοποίηση μέσα σε `event.waitUntil`, αλλιώς η Apple ακυρώνει την άδεια.
 - `package.json`, `capacitor.config.json`, `scripts/build-www.mjs`, `ios/`, `codemagic.yaml` — iPhone εφαρμογή
 - `CLAUDE.md` — project instructions
 - `STATE.md` — current progress
