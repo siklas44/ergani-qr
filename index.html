@@ -824,6 +824,14 @@
       background: #fff;
       color: var(--text);
     }
+    /* Pending ⏰ alarms above the employee list */
+    .pending-alarms { background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin-bottom: 12px; }
+    .pending-alarms h3 { margin: 0 0 4px; font-size: 1rem; }
+    .pending-alarm { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); }
+    .pending-alarm:first-of-type { border-top: 0; }
+    .pending-alarm .who { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .pending-alarm .who small { display: block; color: var(--muted); }
+    .pending-alarm .btn { flex: none; min-height: 44px; padding: 10px 12px; }
     /* Buttons that must be a comfortable 44px tap target */
     .btn-tall { min-height: 44px; }
     .btn-inline { flex: none; min-height: 44px; margin-top: 8px; padding: 10px 16px; }
@@ -1440,6 +1448,10 @@
         <button class="secondary-btn" id="addBtn" disabled hidden>+ Προσθήκη Εργαζόμενου</button>
         <button class="secondary-btn" id="importBtn" disabled hidden>📥 Μαζική εισαγωγή από Excel/CSV</button>
         <button class="secondary-btn" id="archiveToggleBtn" hidden>📦 Αρχείο</button>
+        <div class="pending-alarms" id="pendingAlarms" hidden>
+          <h3>⏰ Ειδοποιήσεις που εκκρεμούν</h3>
+          <div id="pendingAlarmsList"></div>
+        </div>
         <div class="list" id="list"></div>
       </section>
     </main>
@@ -1527,7 +1539,7 @@
     </div>
   </div>
 
-  <!-- ⏰ Alarm sheet: schedules a push to the manager's phone via ntfy.sh -->
+  <!-- ⏰ Alarm sheet: our own push to the account that sets it, plus ntfy.sh where the store has a name for it -->
   <div class="modal" id="alarmModal">
     <div class="modal-content">
       <h2>⏰ Ειδοποίηση</h2>
@@ -1563,6 +1575,7 @@
         </select>
       </div>
       <div class="alarm-preview" id="alarmPreview"></div>
+      <div class="hint" id="alarmPushNote" hidden></div>
       <div class="auth-error" id="alarmError"></div>
       <div class="auth-info" id="alarmInfo"></div>
       <div class="modal-actions">
@@ -1800,6 +1813,14 @@
     <div class="modal-content">
       <h2>Ο λογαριασμός μου</h2>
       <div class="account-email" id="accountEmail"></div>
+      <div class="form-group" id="accountPushGroup" hidden>
+        <label class="switch-row switch-green" for="accountPush">
+          <input type="checkbox" id="accountPush" />
+          <span class="switch-track" aria-hidden="true"></span>
+          <span>Ειδοποιήσεις ⏰ σε αυτή τη συσκευή</span>
+        </label>
+        <div class="hint" id="accountPushHint" style="margin-top:6px;"></div>
+      </div>
       <div class="account-row"><a href="https://qr-aiq.gr/privacy.html" target="_blank" rel="noopener">Πολιτική απορρήτου</a></div>
       <div class="danger-zone">
         <h3>Διαγραφή λογαριασμού</h3>
@@ -1919,6 +1940,12 @@
     const accountDelBtn     = $("accountDelBtn");
     const accountCloseBtn   = $("accountCloseBtn");
     const scanNativeBtn     = $("scanNativeBtn");
+    const accountPushGroup  = $("accountPushGroup");
+    const accountPushInput  = $("accountPush");
+    const accountPushHint   = $("accountPushHint");
+    const pendingAlarmsEl     = $("pendingAlarms");
+    const pendingAlarmsListEl = $("pendingAlarmsList");
+    const alarmPushNoteEl     = $("alarmPushNote");
 
     // Running inside the iPhone app (Capacitor) rather than a browser.
     // Native plugins are reached through the bridge Capacitor injects; on the
@@ -2504,6 +2531,7 @@
         archiveToggleBtn.textContent = "📦 Αρχείο";
       }
       if (noStore) searchEl.value = "";
+      startAlarmsListener();
       if (!currentStoreId) {
         renderEmployees();
         return;
@@ -2515,6 +2543,7 @@
           (snap) => {
             employees = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
             renderEmployees();
+            renderPendingAlarms();
           },
           (err) => {
             console.error("employees listener error:", err);
@@ -2526,6 +2555,8 @@
     function stopAllListeners() {
       if (storesUnsub) { storesUnsub(); storesUnsub = null; }
       if (employeesUnsub) { employeesUnsub(); employeesUnsub = null; }
+      stopAlarmsListener();
+      push = noPush();
       stopUsersListener();
       stopAllEmployeesListener();
       allEmployeesWanted = false;
@@ -4950,6 +4981,221 @@
       return null;
     }
 
+    // ── Our own push notifications (no ntfy) ─────────────────────────
+    // The Cloud Function (functions/) rings each alarm on every device where the
+    // alarm's OWNER allowed notifications, and nowhere else. Until that function
+    // is deployed there is no config/push, push.key stays empty and nothing here shows.
+    const PUSH_UID_KEY = "pushUid";        // whose notifications this device receives (uid only, no names)
+    const PUSH_WRITE_TIMEOUT_MS = 8000;
+    function noPush() { return { key: "", uid: null, here: false, devices: 0 }; }
+    let push = noPush();
+    let alarmsUnsub = null;
+    let pendingAlarms = [];
+
+    // "ok" | "install" (iPhone: only from the Home Screen) | "denied" | "none"
+    function pushSupport() {
+      if (isNativeApp()) return "none";
+      const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+      const standalone = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+      if (ios && !standalone) return "install";
+      if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) return "none";
+      return Notification.permission === "denied" ? "denied" : "ok";
+    }
+    const PUSH_HELP = {
+      install: "Για να χτυπάει στο iPhone, άνοιξε το qr-aiq.gr στο Safari, πάτα «Κοινή χρήση» → «Προσθήκη στην οθόνη Αφετηρίας» και μπες από το νέο εικονίδιο.",
+      denied: "Οι ειδοποιήσεις είναι κλειστές για το QR AIQ. Άνοιξέ τες από τις Ρυθμίσεις της συσκευής → Ειδοποιήσεις.",
+      none: "Αυτή η συσκευή δεν δέχεται ειδοποιήσεις από το QR AIQ.",
+    };
+    // Will an alarm set now ring somewhere for this account?
+    function pushReady() { return !!push.key && (push.here || push.devices > 0); }
+
+    function withTimeout(promise, ms) {
+      let timer;
+      return Promise.race([
+        promise,
+        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("timeout")), ms); }),
+      ]).finally(() => clearTimeout(timer));
+    }
+    function pushDevicesRef(uid) { return db.collection("users").doc(uid).collection("pushDevices"); }
+    function base64UrlBytes(s) {
+      return Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+    }
+    async function pushDeviceId(endpoint) {
+      const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(endpoint));
+      return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("").slice(0, 40);
+    }
+    function sameKey(sub, key) {
+      const have = sub.options && sub.options.applicationServerKey;
+      if (!have) return true;                       // browser does not tell: assume it is ours
+      const a = new Uint8Array(have), b = base64UrlBytes(key);
+      return a.length === b.length && a.every((x, i) => x === b[i]);
+    }
+
+    // Subscribe this browser for `uid` and save its address under the user's own card.
+    async function subscribeHere(uid) {
+      const key = push.key;
+      await navigator.serviceWorker.register("sw.js");
+      const reg = await withTimeout(navigator.serviceWorker.ready, PUSH_WRITE_TIMEOUT_MS);
+      let sub = await reg.pushManager.getSubscription();
+      // A subscription left by another account on a shared phone must die, not be reused.
+      if (sub && (localStorage.getItem(PUSH_UID_KEY) !== uid || !sameKey(sub, key))) {
+        await sub.unsubscribe();
+        sub = null;
+      }
+      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64UrlBytes(key) });
+      const { endpoint, keys } = sub.toJSON();
+      await withTimeout(pushDevicesRef(uid).doc(await pushDeviceId(endpoint)).set({
+        endpoint, p256dh: keys.p256dh, auth: keys.auth,
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+      }), PUSH_WRITE_TIMEOUT_MS);
+      if (push.uid !== uid) throw new Error("signed out");
+      localStorage.setItem(PUSH_UID_KEY, uid);
+      push.here = true;
+      push.devices = Math.max(push.devices, 1);
+    }
+
+    // From a tap only. "" = on; otherwise the reason (in Greek) why not.
+    async function enablePushHere() {
+      const support = pushSupport();
+      if (support !== "ok") return PUSH_HELP[support];
+      const uid = push.uid;
+      try {
+        // Must be the first await after the tap, otherwise the iPhone does not ask.
+        const permission = await Notification.requestPermission();
+        if (permission !== "granted") return PUSH_HELP.denied;
+        await subscribeHere(uid);
+        return "";
+      } catch (err) {
+        console.warn("enable push failed:", err && (err.name || err.message));
+        return "Δεν άνοιξαν οι ειδοποιήσεις. Έλεγξε τη σύνδεση και ξαναδοκίμασε.";
+      }
+    }
+
+    // Before sign-out or from the switch. Ending the subscription is enough even offline:
+    // the saved address stops working and the function removes it.
+    async function disablePushHere() {
+      const uid = push.uid;
+      push.here = false;
+      if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
+      try {
+        const reg = await navigator.serviceWorker.getRegistration();
+        const sub = reg && await reg.pushManager.getSubscription();
+        localStorage.removeItem(PUSH_UID_KEY);
+        if (!sub) return;
+        const id = await pushDeviceId(sub.endpoint);
+        await sub.unsubscribe();
+        push.devices = Math.max(push.devices - 1, 0);
+        if (uid) await withTimeout(pushDevicesRef(uid).doc(id).delete(), 4000);
+      } catch (err) {
+        console.warn("disable push failed:", err && (err.name || err.message));
+      }
+    }
+
+    // After sign-in, without holding up the first screen.
+    async function startPush(user) {
+      let key = "";
+      try {
+        const snap = await db.doc("config/push").get();
+        key = (snap.exists && snap.data().vapidPublicKey) || "";
+      } catch (err) { /* older rules: the feature simply stays hidden */ }
+      if (!key || !auth.currentUser || auth.currentUser.uid !== user.uid) return;
+      push = { key, uid: user.uid, here: false, devices: 0 };
+      try {
+        push.devices = (await pushDevicesRef(user.uid).get()).size;
+        if (pushSupport() === "ok") {
+          const reg = await navigator.serviceWorker.register("sw.js");
+          const mine = localStorage.getItem(PUSH_UID_KEY) === user.uid;
+          if (mine && Notification.permission === "granted") await subscribeHere(user.uid);  // refreshes the address
+          else {
+            const old = await reg.pushManager.getSubscription();
+            if (old) await old.unsubscribe();        // someone else's, on a shared phone
+          }
+        }
+      } catch (err) {
+        console.warn("push start failed:", err && (err.name || err.message));
+      }
+      startAlarmsListener();
+    }
+
+    // ── Pending alarms of the current store ──
+    // Everyone sees their own; cashiers also see other cashiers' (change of shift).
+    function stopAlarmsListener() {
+      if (alarmsUnsub) { alarmsUnsub(); alarmsUnsub = null; }
+      pendingAlarms = [];
+      renderPendingAlarms();
+    }
+    function startAlarmsListener() {
+      stopAlarmsListener();
+      const perms = (currentUserDoc && currentUserDoc.permissions) || {};
+      if (!push.key || !currentStoreId || !(uiRole() === "admin" || perms.showQR)) return;
+      const col = db.collection("stores").doc(currentStoreId).collection("alarms");
+      const mine = currentUserDoc.role === "cashier"
+        ? col.where("ownerRole", "==", "cashier")
+        : col.where("ownerUid", "==", push.uid);
+      alarmsUnsub = mine.onSnapshot(
+        (snap) => {
+          pendingAlarms = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+            .sort((a, b) => a.dueAt.toMillis() - b.dueAt.toMillis());
+          renderPendingAlarms();
+        },
+        (err) => console.warn("alarms listener error:", err.code || err.message)
+      );
+    }
+    function renderPendingAlarms() {
+      pendingAlarmsEl.hidden = pendingAlarms.length === 0;
+      pendingAlarmsListEl.innerHTML = pendingAlarms.map((a) => {
+        const emp = employees.find((e) => e.id === a.empId);
+        const at = a.dueAt.toDate();
+        const day = DAY_WORD[dayDiff(at)];
+        const own = a.ownerUid === push.uid;
+        return `<div class="pending-alarm">
+          <div class="who"><strong>${day ? day + " " : ""}${hhmm(at)}</strong> · ${escapeHtml((emp && emp.name) || "Εργαζόμενος")}
+            <small>${own ? "Χτυπάει σε εσένα" : "Χτυπάει στον λογαριασμό: " + escapeHtml(a.ownerName || "")}</small></div>
+          ${own
+            ? `<button type="button" class="btn btn-secondary" data-alarm-cancel="${escapeHtml(a.id)}">Ακύρωση</button>`
+            : `<button type="button" class="btn btn-secondary" data-alarm-take="${escapeHtml(a.id)}">Την παίρνω εγώ</button>`}
+        </div>`;
+      }).join("");
+    }
+    function myAlarmName() {
+      return (currentUserDoc && currentUserDoc.name) || (auth.currentUser && auth.currentUser.email) || "";
+    }
+    async function takeAlarm(id, btn) {
+      const ref = db.collection("stores").doc(currentStoreId).collection("alarms").doc(id);
+      btn.disabled = true;
+      if (!pushReady()) {
+        const why = await enablePushHere();          // first await after the tap
+        if (why) { showToast(why); btn.disabled = false; return; }
+      }
+      try {
+        await withTimeout(ref.update({ ownerUid: push.uid, ownerName: myAlarmName() }), PUSH_WRITE_TIMEOUT_MS);
+        showToast("Από εδώ και πέρα χτυπάει σε εσένα.");
+      } catch (err) {
+        console.warn("take alarm failed:", err.code || err.message);
+        showToast("Δεν ολοκληρώθηκε. Έλεγξε τη σύνδεση και ξαναδοκίμασε.");
+        btn.disabled = false;
+      }
+    }
+    async function cancelAlarm(id, btn) {
+      if (!confirm("Να ακυρωθεί αυτή η ειδοποίηση;")) return;
+      btn.disabled = true;
+      try {
+        await withTimeout(db.collection("stores").doc(currentStoreId).collection("alarms").doc(id).delete(), PUSH_WRITE_TIMEOUT_MS);
+      } catch (err) {
+        console.warn("cancel alarm failed:", err.code || err.message);
+        showToast("Δεν ακυρώθηκε. Έλεγξε τη σύνδεση και ξαναδοκίμασε.");
+        btn.disabled = false;
+      }
+    }
+
+    async function signOutHere() {
+      const own = pendingAlarms.filter((a) => a.ownerUid === push.uid).length;
+      if (push.here && own && !confirm(
+        "Έχεις ειδοποιήσεις ⏰ που εκκρεμούν. Αν αποσυνδεθείς, δεν θα χτυπήσουν σε αυτή τη συσκευή. Να συνεχίσω;")) return;
+      if (push.key) await disablePushHere();
+      await auth.signOut();
+    }
+
     // ── Alarm sheet ──
     let alarmEmp = null;          // employee the open sheet is about
     let alarmSched = null;        // { hm, dayOffset } roster start for that employee, or null
@@ -5029,11 +5275,20 @@
         ok = true;
       }
       alarmPreviewEl.style.color = ok ? "" : "var(--danger)";
-      alarmSetBtn.disabled = !ok;
+      // No device of this account rings yet: the main button first turns notifications on.
+      const support = pushSupport();
+      const needsPush = !!push.key && !pushReady() && !isNativeApp();
+      const canEnable = needsPush && support === "ok";
+      alarmPushNoteEl.hidden = !needsPush;
+      alarmPushNoteEl.textContent = !needsPush ? ""
+        : canEnable ? "Πρώτα άνοιξε τις ειδοποιήσεις σε αυτή τη συσκευή. Γίνεται μία φορά."
+        : PUSH_HELP[support];
+      alarmSetBtn.textContent = canEnable ? "Ενεργοποίηση ειδοποιήσεων" : "Ορισμός";
+      alarmSetBtn.disabled = canEnable ? false : !ok || (needsPush && !currentStoreTopic());
     }
 
     function openAlarmModal(emp) {
-      if (!emp || !currentStoreTopic()) return;
+      if (!emp || !(push.key || currentStoreTopic())) return;
       alarmSession++;
       alarmEmp = emp;
       alarmSending = false;
@@ -5071,8 +5326,19 @@
       if (alarmSending || alarmDone) return;
       const topic = currentStoreTopic();
       const emp = alarmEmp;
+      if (push.key && !pushReady() && !isNativeApp() && pushSupport() === "ok") {
+        const forSession = alarmSession;
+        alarmSetBtn.disabled = true;
+        setAlarmMsg(alarmErrorEl, "");
+        const why = await enablePushHere();
+        if (forSession !== alarmSession) return;
+        updateAlarmPreview();
+        if (why) setAlarmMsg(alarmErrorEl, why);
+        else setAlarmMsg(alarmInfoEl, "✅ Οι ειδοποιήσεις άνοιξαν. Πάτα «Ορισμός».");
+        return;
+      }
       const t = alarmTargets();
-      if (!topic || !emp || !t) return;
+      if (!(topic || pushReady()) || !emp || !t) return;
       const now = Date.now();
       if (t.first.getTime() <= now) {           // checked again: time moves while the sheet is open
         updateAlarmPreview();
@@ -5089,18 +5355,27 @@
       const firstAt = t.first < minAt ? minAt : t.first;
       const name = (emp.name || "").trim() || "Εργαζόμενος";
       const firstText = t.hours === 1 ? `⏰ ${name}: πέρασε 1 ώρα` : `⏰ ${name}: πέρασαν ${t.hours} ώρες`;
-      const r1 = await ntfyPublish(ntfyMessage(topic, firstText, firstAt));
+      const secondAt = t.second ? new Date(firstAt.getTime() + (t.second.getTime() - t.first.getTime())) : null;
+      const own = pushReady() ? await saveOwnAlarm(emp, t.hours, firstAt, secondAt) : null;
+      const r1 = topic ? await ntfyPublish(ntfyMessage(topic, firstText, firstAt)) : { ok: false, timeout: false };
 
       let okText = "", errText = "";
+      if (own === "saved") {
+        okText = `Η ειδοποίηση ορίστηκε ${forText(firstAt)}` + (secondAt ? ` και ξανά ${atText(secondAt)}` : "") + "."
+          + (push.here ? "" : " Θα χτυπήσει στη συσκευή όπου έχεις ανοίξει τις ειδοποιήσεις.");
+      } else if (own === "unsure") {
+        errText = "Δεν ήρθε επιβεβαίωση, μάλλον δεν έχεις σύνδεση. Κοίτα αν φαίνεται στις ειδοποιήσεις που εκκρεμούν πριν την ξαναορίσεις.";
+      } else if (own === "failed") {
+        errText = "Δεν ορίστηκε η ειδοποίηση.";
+      }
       if (!r1.ok) {
-        errText = r1.timeout ? "Δεν στάλθηκε η ειδοποίηση (δεν ήρθε απάντηση)." : "Δεν στάλθηκε η ειδοποίηση.";
+        if (topic && !own) errText = r1.timeout ? "Δεν στάλθηκε η ειδοποίηση (δεν ήρθε απάντηση)." : "Δεν στάλθηκε η ειδοποίηση.";
       } else {
-        okText = `Η ειδοποίηση ορίστηκε ${forText(firstAt)}.`;
-        let secondAt = null;
-        if (t.second) {
-          secondAt = new Date(firstAt.getTime() + (t.second.getTime() - t.first.getTime()));
+        if (!okText) okText = `Η ειδοποίηση ορίστηκε ${forText(firstAt)}` + (own ? " μόνο μέσω ntfy." : ".");
+        if (secondAt) {
           const r2 = await ntfyPublish(ntfyMessage(topic, `⏰ Υπενθύμιση: ${name}`, secondAt));
-          if (r2.ok) okText += ` Δεύτερη ειδοποίηση ${atText(secondAt)}.`;
+          if (own === "saved") { /* already said above */ }
+          else if (r2.ok) okText += ` Δεύτερη ειδοποίηση ${atText(secondAt)}.`;
           else errText = "Η δεύτερη ειδοποίηση ΔΕΝ στάλθηκε (η πρώτη στάλθηκε κανονικά).";
         }
         // iPhone app: the same alarm also rings on THIS phone (in addition to ntfy).
@@ -5116,9 +5391,9 @@
         return;
       }
       alarmSending = false;
-      if (r1.ok) {
+      if (r1.ok || own === "saved" || own === "unsure") {
         alarmDone = true;                         // first alarm is set: never send it twice
-        alarmSetBtn.textContent = "Ορίστηκε ✓";
+        alarmSetBtn.textContent = okText ? "Ορίστηκε ✓" : "Ορισμός";
         alarmSetBtn.disabled = true;
         alarmCancelBtn.textContent = "Κλείσιμο";
       } else {
@@ -5127,6 +5402,29 @@
       }
       setAlarmMsg(alarmInfoEl, okText);
       setAlarmMsg(alarmErrorEl, errText);
+    }
+
+    // Saves the alarm for the Cloud Function. "unsure" = no answer in time; Firestore may
+    // still deliver the write later, so the sheet must not offer a second try.
+    async function saveOwnAlarm(emp, hours, firstAt, secondAt) {
+      const T = firebase.firestore.Timestamp;
+      try {
+        await withTimeout(db.collection("stores").doc(currentStoreId).collection("alarms").add({
+          empId: emp.id,
+          ownerUid: push.uid,
+          ownerRole: currentUserDoc.role,
+          ownerName: myAlarmName(),
+          hours,
+          dueAt: T.fromDate(firstAt),
+          secondAt: secondAt ? T.fromDate(secondAt) : null,
+          ring: 1,
+          createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+        }), PUSH_WRITE_TIMEOUT_MS);
+        return "saved";
+      } catch (err) {
+        console.warn("own alarm failed:", err.code || err.message);
+        return err.message === "timeout" ? "unsure" : "failed";
+      }
     }
 
     // Local notification on this phone (iPhone app only). true = scheduled.
@@ -5253,8 +5551,8 @@
       detEditBtn.textContent = (isAdminRole || perms.editEmployees) ? "✏️ Επεξεργασία" : "🕒 Αλλαγή ωραρίου";
       detDeleteBtn.hidden = !(isAdminRole || perms.deleteEmployees);
       detQrBtn.hidden     = !(isAdminRole || perms.showQR);
-      // ⏰ only when this store has an ntfy name AND the user may show QR codes
-      detAlarmRow.hidden  = !(currentStoreTopic() && (isAdminRole || perms.showQR));
+      // ⏰ when there is a way to ring (our own push, or the store's ntfy name) AND the user may show QR codes
+      detAlarmRow.hidden  = !((push.key || currentStoreTopic()) && (isAdminRole || perms.showQR));
 
       empDetailModal.classList.add("open");
     }
@@ -5520,6 +5818,12 @@
     alarmModal.addEventListener("change", updateAlarmPreview);   // radios + selects
     alarmOtherTime.addEventListener("input", updateAlarmPreview);
     alarmSetBtn.addEventListener("click", sendAlarm);
+    pendingAlarmsListEl.addEventListener("click", (e) => {
+      const take = e.target.closest("[data-alarm-take]");
+      if (take) { takeAlarm(take.dataset.alarmTake, take); return; }
+      const cancel = e.target.closest("[data-alarm-cancel]");
+      if (cancel) cancelAlarm(cancel.dataset.alarmCancel, cancel);
+    });
     alarmCancelBtn.addEventListener("click", closeAlarmModal);
     alarmModal.addEventListener("click", (e) => { if (e.target === alarmModal) closeAlarmModal(); });
     storeNtfyTestBtn.addEventListener("click", sendNtfyTest);
@@ -5663,8 +5967,26 @@
       }
     });
 
-    logoutBtn.addEventListener("click", () => auth.signOut());
-    pendingLogoutBtn.addEventListener("click", () => auth.signOut());
+    logoutBtn.addEventListener("click", signOutHere);
+    pendingLogoutBtn.addEventListener("click", signOutHere);
+
+    // ── Account sheet: notifications on this device ──
+    function renderAccountPush() {
+      const support = pushSupport();
+      accountPushGroup.hidden = !push.key || isNativeApp();
+      accountPushInput.checked = push.here;
+      accountPushInput.disabled = !push.here && support !== "ok";
+      accountPushHint.textContent = !push.here && support !== "ok" ? PUSH_HELP[support]
+        : "Χτυπάνε εδώ μόνο όσες ειδοποιήσεις ορίζεις ή παίρνεις εσύ.";
+    }
+    accountPushInput.addEventListener("change", async () => {
+      const on = accountPushInput.checked;
+      const enabling = on ? enablePushHere() : null;   // keep the permission request inside the tap
+      accountPushInput.disabled = true;
+      const why = on ? await enabling : (await disablePushHere(), "");
+      renderAccountPush();
+      if (why) accountPushHint.textContent = why;
+    });
 
     // ── Account sheet: privacy + delete OWN account (App Store rule 5.1.1 v) ──
     // Deletes /users/{me} and the sign-in itself. Stores and employees stay.
@@ -5677,6 +5999,7 @@
       accountDelError.classList.remove("show");
       accountDelBtn.disabled = false;
       accountDelBtn.textContent = "Διαγραφή του λογαριασμού μου";
+      renderAccountPush();
       accountModal.classList.add("open");
     }
     function closeAccountModal() {
@@ -5731,6 +6054,11 @@
         if (snap.exists) {
           const why = await whyCannotDeleteSelf(user.uid, snap.data() || {});
           if (why) { accountDelFail(why); return; }
+          if (push.key) {
+            await disablePushHere();
+            const devices = await pushDevicesRef(user.uid).get();
+            await Promise.all(devices.docs.map((d) => d.ref.delete()));
+          }
           await ref.delete();
         }
         await user.delete();
@@ -5806,6 +6134,7 @@
       }
 
       currentUserDoc = data;
+      if (data.role && data.role !== "platform") startPush(user);
       // Phones without a built-in QR reader (iPhone): fetch the scanner quietly
       // once the first screen is up, so «Σάρωση» opens without waiting.
       if (!("BarcodeDetector" in window)) setTimeout(loadJsQR, 3000);

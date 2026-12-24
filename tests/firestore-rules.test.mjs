@@ -4,7 +4,7 @@
 //   node tests/firestore-rules.test.mjs firestore.rules
 import { initializeTestEnvironment, assertSucceeds, assertFails } from "@firebase/rules-unit-testing";
 import { readFileSync } from "fs";
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where, writeBatch, deleteField } from "firebase/firestore";
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where, writeBatch, deleteField, Timestamp } from "firebase/firestore";
 
 const env = await initializeTestEnvironment({
   projectId: "demo-test",
@@ -208,6 +208,63 @@ await seed(async (f) => {
   await t("hours: cashier+editSchedule cannot sneak name with schedule", updateDoc(doc(H, "stores/s1/employees/e1"), { schedule: sched, code: "9" }), false);
   await t("hours: cashier+editSchedule other store denied", updateDoc(doc(H, "stores/s2/employees/e2"), { schedule: sched }), false);
   await t("hours: cashier without editSchedule denied", updateDoc(doc(N, "stores/s1/employees/e1"), { schedule: { tue: { off: true } } }), false);
+}
+
+// ───────── ⏰ own push alarms ─────────
+await env.clearFirestore();
+await seed(async (f) => {
+  await setDoc(doc(f, "config/push"), { vapidPublicKey: "k" });
+  await setDoc(doc(f, "tenants/t1"), { name: "T1", active: true });
+  await setDoc(doc(f, "tenants/t2"), { name: "T2", active: true });
+  for (const [id, role, tenantId, storeIds, showQR] of [
+    ["C1", "cashier", "t1", ["s1"], true], ["C2", "cashier", "t1", ["s1"], true], ["C3", "cashier", "t1", ["s9"], true],
+    ["CX", "cashier", "t1", ["s1"], false], ["M1", "manager", "t1", ["s1"], true], ["O1", "owner", "t1", [], true], ["O2", "owner", "t2", [], true],
+  ]) await setDoc(doc(f, "users", id), { email: id, role, tenantId, storeIds, permissions: { viewEmployees: true, showQR } });
+  await setDoc(doc(f, "stores/s1"), { name: "S1", tenantId: "t1" });
+  await setDoc(doc(f, "stores/s1/employees/e1"), { name: "E1" });
+});
+{
+  const inH = (h) => Timestamp.fromMillis(Date.now() + h * 3600e3);
+  const alarm = (uid, role, extra = {}) => ({ empId: "e1", ownerUid: uid, ownerRole: role, ownerName: uid, hours: 8, dueAt: inH(1), secondAt: null, ring: 1, createdAt: inH(0), ...extra });
+  const A = (d, id) => doc(d, "stores/s1/alarms", id);
+  const C1 = db("C1"), C2 = db("C2"), C3 = db("C3"), CX = db("CX"), M1 = db("M1"), O1 = db("O1"), O2 = db("O2");
+  const list = (d, field, v) => getDocs(query(collection(d, "stores/s1/alarms"), where(field, "==", v)));
+  await t("push: signed-in reads public key", getDoc(doc(C1, "config/push")), true);
+  await t("push: anonymous cannot read key", getDoc(doc(env.unauthenticatedContext().firestore(), "config/push")), false);
+  await t("push: nobody writes key", setDoc(doc(O1, "config/push"), { vapidPublicKey: "x" }), false);
+  await t("alarm: cashier sets own", setDoc(A(C1, "a1"), alarm("C1", "cashier", { secondAt: inH(1.1) })), true);
+  await t("alarm: manager sets own", setDoc(A(M1, "m1"), alarm("M1", "manager")), true);
+  await t("alarm: owner sets own", setDoc(A(O1, "o1"), alarm("O1", "owner")), true);
+  await t("alarm: cannot set for another account", setDoc(A(C1, "x"), alarm("C2", "cashier")), false);
+  await t("alarm: cannot fake role", setDoc(A(M1, "x"), alarm("M1", "cashier")), false);
+  await t("alarm: without showQR denied", setDoc(A(CX, "x"), alarm("CX", "cashier")), false);
+  await t("alarm: other store's cashier denied", setDoc(A(C3, "x"), alarm("C3", "cashier")), false);
+  await t("alarm: other client's owner denied", setDoc(A(O2, "x"), alarm("O2", "owner")), false);
+  await t("alarm: unknown employee denied", setDoc(A(C1, "x"), alarm("C1", "cashier", { empId: "nope" })), false);
+  await t("alarm: too far ahead denied", setDoc(A(C1, "x"), alarm("C1", "cashier", { dueAt: inH(72) })), false);
+  await t("alarm: extra field denied", setDoc(A(C1, "x"), alarm("C1", "cashier", { z: 1 })), false);
+  await t("alarm: cashier lists cashiers' alarms", list(C2, "ownerRole", "cashier"), true);
+  await t("alarm: cashier cannot list manager's", list(C2, "ownerRole", "manager"), false);
+  await t("alarm: manager lists own", list(M1, "ownerUid", "M1"), true);
+  await t("alarm: manager cannot list cashier's", list(M1, "ownerUid", "C1"), false);
+  await t("alarm: owner lists own", list(O1, "ownerUid", "O1"), true);
+  await t("alarm: other client cannot list", list(O2, "ownerUid", "O2"), false);
+  await t("take: cashier from cashier", updateDoc(A(C2, "a1"), { ownerUid: "C2", ownerName: "C2" }), true);
+  await t("take: cannot hand to someone else", updateDoc(A(C2, "a1"), { ownerUid: "C1", ownerName: "C1" }), false);
+  await t("take: cannot change the time", updateDoc(A(C1, "a1"), { ownerUid: "C1", ownerName: "C1", dueAt: inH(2) }), false);
+  await t("take: cashier not from manager", updateDoc(A(C1, "m1"), { ownerUid: "C1", ownerName: "C1" }), false);
+  await t("take: manager not from cashier", updateDoc(A(M1, "a1"), { ownerUid: "M1", ownerName: "M1" }), false);
+  await t("take: other store's cashier denied", updateDoc(A(C3, "a1"), { ownerUid: "C3", ownerName: "C3" }), false);
+  await t("cancel: not someone else's", deleteDoc(A(C1, "a1")), false);
+  await t("cancel: own", deleteDoc(A(C2, "a1")), true);
+  const dev = { endpoint: "https://web.push.apple.com/abc", p256dh: "p", auth: "a", updatedAt: inH(0) };
+  await t("device: save own", setDoc(doc(C1, "users/C1/pushDevices/d"), dev), true);
+  await t("device: list own", getDocs(collection(C1, "users/C1/pushDevices")), true);
+  await t("device: not another's", setDoc(doc(C1, "users/C2/pushDevices/d"), dev), false);
+  await t("device: owner cannot read staff's", getDocs(collection(O1, "users/C1/pushDevices")), false);
+  await t("device: foreign address denied", setDoc(doc(C1, "users/C1/pushDevices/e"), { ...dev, endpoint: "https://evil.example/push.apple.com/x" }), false);
+  await t("device: look-alike host denied", setDoc(doc(C1, "users/C1/pushDevices/e"), { ...dev, endpoint: "https://xpush.apple.com.evil.example/x" }), false);
+  await t("device: delete own", deleteDoc(doc(C1, "users/C1/pushDevices/d")), true);
 }
 
 console.log(`PASS ${pass}  FAIL ${fail}`);

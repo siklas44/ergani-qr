@@ -84,6 +84,17 @@ service cloud.firestore {
         && me().permissions.get(perm, false) == true;
     }
 
+    // ⏰ alarms: the same people who see the ⏰ button.
+    function canAlarm(storeId) {
+      return ownsStore(storeId) || (hasStore(storeId) && hasPermission('showQR'));
+    }
+
+    // ─── /config/push ─────────────────────────────────────────
+    // Public half of the push key, written by the Cloud Function.
+    match /config/push {
+      allow get: if signedIn();
+    }
+
     // ─── /tenants/{tenantId} ──────────────────────────────────
     match /tenants/{tenantId} {
       allow get: if isLegacyAdmin() || isPlatform()
@@ -143,6 +154,18 @@ service cloud.firestore {
         || (isOwner() && resource.data.get('tenantId', null) == myTenant())
         || (isPlatform() && request.auth.uid != uid
             && resource.data.get('role', null) in ['owner', 'platform']);
+
+      // Devices where this account allowed notifications. Nobody else may read them.
+      match /pushDevices/{deviceId} {
+        allow read, delete: if signedIn() && request.auth.uid == uid;
+        allow create, update: if userExists() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['endpoint', 'p256dh', 'auth', 'updatedAt'])
+          && request.resource.data.endpoint is string
+          && request.resource.data.endpoint.size() < 1000
+          && request.resource.data.endpoint.matches('https://([A-Za-z0-9-]+[.])*(push[.]apple[.]com|fcm[.]googleapis[.]com|push[.]services[.]mozilla[.]com|notify[.]windows[.]com)/.*')
+          && request.resource.data.p256dh is string && request.resource.data.p256dh.size() < 200
+          && request.resource.data.auth is string && request.resource.data.auth.size() < 100;
+      }
     }
 
     // ─── /stores/{storeId} ────────────────────────────────────
@@ -191,6 +214,40 @@ service cloud.firestore {
 
         allow delete: if ownsStore(storeId) ||
           (hasStore(storeId) && hasPermission('deleteEmployees'));
+      }
+
+      // Pending ⏰ alarms. Each rings only for its owner (ownerUid).
+      // Cashiers also see each other's alarms and may take one over (change of shift).
+      match /alarms/{alarmId} {
+        allow read: if canAlarm(storeId)
+          && (resource.data.ownerUid == request.auth.uid
+              || (myRole() == 'cashier' && resource.data.ownerRole == 'cashier'));
+
+        allow create: if canAlarm(storeId)
+          && request.resource.data.keys().hasOnly(['empId', 'ownerUid', 'ownerRole', 'ownerName', 'hours', 'dueAt', 'secondAt', 'ring', 'createdAt'])
+          && request.resource.data.ownerUid == request.auth.uid
+          && request.resource.data.ownerRole == myRole()
+          && request.resource.data.ownerName is string && request.resource.data.ownerName.size() <= 200
+          && request.resource.data.hours is int
+          && request.resource.data.hours >= 1 && request.resource.data.hours <= 12
+          && request.resource.data.ring == 1
+          && request.resource.data.dueAt is timestamp
+          && request.resource.data.dueAt < request.time + duration.value(2, 'd')
+          && (request.resource.data.secondAt == null
+              || (request.resource.data.secondAt is timestamp
+                  && request.resource.data.secondAt > request.resource.data.dueAt
+                  && request.resource.data.secondAt < request.time + duration.value(2, 'd')))
+          && request.resource.data.empId is string
+          && exists(/databases/$(database)/documents/stores/$(storeId)/employees/$(request.resource.data.empId));
+
+        // «Την παίρνω εγώ»: cashier to cashier, only the owner changes.
+        allow update: if canAlarm(storeId)
+          && myRole() == 'cashier' && resource.data.ownerRole == 'cashier'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ownerUid', 'ownerName'])
+          && request.resource.data.ownerUid == request.auth.uid
+          && request.resource.data.ownerName is string && request.resource.data.ownerName.size() <= 200;
+
+        allow delete: if signedIn() && resource.data.ownerUid == request.auth.uid;
       }
     }
 
