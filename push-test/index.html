@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="robots" content="noindex" />
+<meta name="theme-color" content="#0d6efd" />
+<meta name="apple-mobile-web-app-title" content="Δοκιμή QR" />
+<title>Δοκιμή ειδοποιήσεων</title>
+<link rel="manifest" href="manifest.json" />
+<link rel="apple-touch-icon" href="../icons/apple-touch-icon.png" />
+<!-- Test page only: does our own push reach a closed iPhone app?
+     No database, no login, not linked from the live app. -->
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, system-ui, sans-serif; margin: 0; background: #f3f4f6; color: #111; line-height: 1.45; }
+  header { background: #0d6efd; color: #fff; padding: calc(16px + env(safe-area-inset-top)) 16px 16px; }
+  h1 { font-size: 1.25rem; margin: 0; }
+  main { max-width: 480px; margin: 0 auto; padding: 16px; }
+  section { background: #fff; border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+  h2 { font-size: 1.1rem; margin: 0 0 8px; }
+  p { margin: 0 0 12px; }
+  ol { margin: 0; padding-left: 1.3em; }
+  li { margin-bottom: 8px; }
+  button { width: 100%; min-height: 52px; font-size: 1.05rem; font-weight: 600; border: 0; border-radius: 10px; background: #0d6efd; color: #fff; }
+  button:disabled { opacity: .6; }
+  textarea { width: 100%; height: 90px; font-size: 16px; margin-top: 12px; border: 1px solid #ccc; border-radius: 8px; padding: 8px; }
+  .msg { margin: 12px 0 0; font-weight: 600; }
+  .bad { color: #b42318; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header><h1>Δοκιμή ειδοποιήσεων</h1></header>
+<main>
+  <section id="install" hidden>
+    <h2>Βάλε τη δοκιμή στην αρχική οθόνη</h2>
+    <ol>
+      <li>Πάτα το κουμπί «Κοινή χρήση» του Safari (τετράγωνο με βελάκι προς τα πάνω). Αν δεν το βλέπεις, πάτα πρώτα τις τρεις τελείες.</li>
+      <li>Διάλεξε «Προσθήκη στην οθόνη Αφετηρίας» και μετά «Προσθήκη».</li>
+      <li>Κλείσε το Safari και άνοιξε το νέο εικονίδιο «Δοκιμή QR».</li>
+    </ol>
+  </section>
+
+  <section id="allow" hidden>
+    <h2>Επίτρεψε τις ειδοποιήσεις</h2>
+    <p>Το κινητό θα σε ρωτήσει. Πάτα «Να επιτρέπεται».</p>
+    <button id="allowBtn" type="button">Ενεργοποίηση ειδοποιήσεων</button>
+    <p id="allowMsg" class="msg bad" hidden></p>
+  </section>
+
+  <section id="ready" hidden>
+    <h2>✅ Το κινητό είναι έτοιμο</h2>
+    <p>Πάτα το κουμπί και κάνε επικόλληση στη συζήτηση με τον Claude, για να σου στείλει τη δοκιμή.</p>
+    <button id="copyBtn" type="button">Αντιγραφή</button>
+    <p id="copyMsg" class="msg" hidden></p>
+    <textarea id="copyText" readonly hidden aria-label="Κείμενο για αντιγραφή"></textarea>
+  </section>
+
+  <section id="logBox" hidden>
+    <h2>Ειδοποιήσεις που έφτασαν</h2>
+    <ul id="log"></ul>
+  </section>
+
+  <section id="unsupported" hidden>
+    <h2>Δεν υποστηρίζεται εδώ</h2>
+    <p>Αυτό το κινητό ή ο browser δεν δέχεται ειδοποιήσεις από ιστοσελίδα. Σε iPhone χρειάζεται iOS 16.4 ή νεότερο.</p>
+  </section>
+</main>
+<script>
+const VAPID_PUBLIC_KEY = "BHhuRMZ58uVAoPgJ3_bpdsKVQRdnCYSfWYkMOZ5mgAM0haLKdlDac6EvnJpl31UaJPJs1XAtoNK9Du5vbYq8nO8";
+const $ = (id) => document.getElementById(id);
+const standalone = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+let registration = null;
+let subscription = null;
+
+function show(id) {
+  for (const s of ["install", "allow", "ready", "unsupported"]) $(s).hidden = s !== id;
+}
+
+function keyBytes(b64url) {
+  const b64 = b64url.replace(/-/g, "+").replace(/_/g, "/");
+  return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+}
+
+async function renderLog() {
+  const cache = await caches.open("push-test-log");
+  const saved = await cache.match("log");
+  const list = saved ? await saved.json() : [];
+  $("log").replaceChildren(...list.map((x) => {
+    const li = document.createElement("li");
+    li.textContent = new Date(x.at).toLocaleTimeString("el-GR", { hour12: false }) + " · " + x.title;
+    return li;
+  }));
+  $("logBox").hidden = list.length === 0;
+}
+
+async function start() {
+  if (isIOS && !standalone) return show("install");
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) return show("unsupported");
+  await navigator.serviceWorker.register("sw.js");
+  registration = await navigator.serviceWorker.ready;
+  subscription = await registration.pushManager.getSubscription();
+  show(subscription && Notification.permission === "granted" ? "ready" : "allow");
+  await renderLog();
+}
+
+$("allowBtn").addEventListener("click", async () => {
+  const msg = $("allowMsg");
+  msg.hidden = true;
+  $("allowBtn").disabled = true;
+  try {
+    // Must be the first call in the tap handler: iOS only asks from a user gesture.
+    const permission = await Notification.requestPermission();
+    if (permission !== "granted") {
+      msg.textContent = "Οι ειδοποιήσεις δεν επιτράπηκαν. Άνοιξε Ρυθμίσεις → Ειδοποιήσεις → «Δοκιμή QR» και άναψέ τες.";
+      msg.hidden = false;
+      return;
+    }
+    subscription = await registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: keyBytes(VAPID_PUBLIC_KEY),
+    });
+    show("ready");
+    // Local notification: proves the phone itself displays them, before any sending is involved.
+    await registration.showNotification("Οι ειδοποιήσεις άνοιξαν", { body: "Αυτή βγήκε από το ίδιο το κινητό." });
+  } catch (err) {
+    msg.textContent = "Δεν ολοκληρώθηκε: " + (err.message || err.name);
+    msg.hidden = false;
+  } finally {
+    $("allowBtn").disabled = false;
+  }
+});
+
+$("copyBtn").addEventListener("click", async () => {
+  const text = JSON.stringify({ subscription, permission: Notification.permission, standalone, ua: navigator.userAgent });
+  const msg = $("copyMsg");
+  try {
+    await navigator.clipboard.writeText(text);
+    msg.textContent = "Αντιγράφηκε. Κάνε επικόλληση στη συζήτηση.";
+  } catch (e) {
+    $("copyText").value = text;
+    $("copyText").hidden = false;
+    $("copyText").select();
+    msg.textContent = "Κράτα πατημένο το κείμενο από κάτω και διάλεξε «Αντιγραφή».";
+  }
+  msg.hidden = false;
+});
+
+document.addEventListener("visibilitychange", () => { if (!document.hidden && registration) renderLog(); });
+
+start().catch((err) => {
+  show("allow");
+  $("allowBtn").disabled = true;
+  $("allowMsg").textContent = "Κάτι δεν φόρτωσε: " + (err.message || err.name);
+  $("allowMsg").hidden = false;
+});
+</script>
+</body>
+</html>
